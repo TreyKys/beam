@@ -218,7 +218,7 @@ final class ZipTests: XCTestCase {
         z = zipfile.ZipFile(sys.argv[1])
         assert z.testzip() is None
         names = z.namelist()
-        assert names == ['2026/03 March/IMG_1.HEIC', '2026/03 March/Café 🎉.MOV', 'Undated/empty.jpg'], names
+        assert names == ['2026/03 March/IMG_1.HEIC', '2026/03 March/Caf\\u00e9 \\U0001f389.MOV', 'Undated/empty.jpg'], names
         assert z.read(names[0]) == b'hello'
         assert len(z.read(names[1])) == 300000
         assert z.getinfo(names[0]).date_time[:3] in ((2026,3,5),(2026,3,4),(2026,3,6))
