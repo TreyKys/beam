@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "product": "Beam",
+  "publisher": "Product of ND Labs",
+  "status": "active",
+  "minSupportedVersion": "1.0.0",
+  "latestVersion": "1.1.0",
+  "forceUpdate": false,
+  "downloadURL": "https://neurodevlabs.cloud/beam/",
+  "releaseNotes": "Carbon & Neon Green Stitch UI, zero hardcoded data, live PhotoKit indexing progress, and ND Labs remote control.",
+  "bannerMessage": "",
+  "deactivationTitle": "Beam Release Paused by ND Labs",
+  "deactivationMessage": "Please download the latest verified build from neurodevlabs.cloud/beam.",
+  "updatedAt": "2026-12-03T13:52:00Z"
+}

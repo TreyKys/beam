@@ -1,10 +1,14 @@
-name: Build Beam iOS (.ipa) & Run Core Tests
+name: Build Beam iOS (.ipa), Run Core Tests & Publish Latest Release
 
 on:
   push:
     branches: ["main", "master"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-ios:
@@ -14,7 +18,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run BeamCore Swift unit tests (CRC32, HTTP, FilePlanner, ZIP64, X.509 SAN DER)
+      - name: Run BeamCore Swift unit tests (CRC32, HTTP, FilePlanner, ZIP64, X.509 SAN DER, ControlConfig)
         working-directory: BeamCore
         run: swift test -c release
 
@@ -58,3 +62,20 @@ jobs:
           path: ios/Beam.ipa
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish public Beam.ipa to GitHub Releases (latest)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="v1.1.0"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_NAME="${GITHUB_REF#refs/tags/}"
+          fi
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" ios/Beam.ipa --clobber
+          else
+            gh release create "$TAG_NAME" ios/Beam.ipa \
+              --title "Beam $TAG_NAME — Product of ND Labs" \
+              --notes "100% offline iPhone-to-Windows bulk photo & video transfer engine. Product of ND Labs (https://neurodevlabs.cloud/beam/). Sideload Beam.ipa on Windows with Sideloadly using any free Apple ID."
+          fi

@@ -16,6 +16,27 @@ struct BeamApp: App {
     }
 }
 
+// MARK: - Stitch Carbon & Neon Green Palette
+
+private enum BeamPalette {
+    static let surface = Color(red: 0x0B / 255.0, green: 0x0B / 255.0, blue: 0x0D / 255.0)             // #0B0B0D
+    static let containerLowest = Color(red: 0x14 / 255.0, green: 0x14 / 255.0, blue: 0x17 / 255.0)     // #141417
+    static let containerLow = Color(red: 0x18 / 255.0, green: 0x18 / 255.0, blue: 0x1C / 255.0)        // #18181C
+    static let container = Color(red: 0x20 / 255.0, green: 0x20 / 255.0, blue: 0x26 / 255.0)           // #202026
+    static let containerHigh = Color(red: 0x27 / 255.0, green: 0x27 / 255.0, blue: 0x2E / 255.0)       // #27272E
+    static let containerHighest = Color(red: 0x32 / 255.0, green: 0x32 / 255.0, blue: 0x3B / 255.0)    // #32323B
+    static let outlineVariant = Color(red: 0x2E / 255.0, green: 0x2E / 255.0, blue: 0x36 / 255.0)      // #2E2E36
+    static let onSurface = Color.white
+    static let onSurfaceVariant = Color(red: 0xA1 / 255.0, green: 0xA1 / 255.0, blue: 0xAA / 255.0)    // #A1A1AA
+    static let neon = Color(red: 0x39 / 255.0, green: 0xFF / 255.0, blue: 0x14 / 255.0)                // #39FF14
+    static let onNeon = Color(red: 0x09 / 255.0, green: 0x09 / 255.0, blue: 0x0B / 255.0)              // #09090B
+    static let successContainer = Color(red: 0x13 / 255.0, green: 0x2A / 255.0, blue: 0x13 / 255.0)    // #132A13
+    static let error = Color(red: 0xF8 / 255.0, green: 0x71 / 255.0, blue: 0x71 / 255.0)               // #F87171
+    static let errorContainer = Color(red: 0x3B / 255.0, green: 0x12 / 255.0, blue: 0x12 / 255.0)      // #3B1212
+}
+
+// MARK: - Beam Engine
+
 @MainActor
 final class BeamEngine: ObservableObject {
     enum Phase: Equatable {
@@ -28,6 +49,7 @@ final class BeamEngine: ObservableObject {
     @Published var phase: Phase = .needsPermission
     @Published var endpoints: [LocalEndpoint] = []
     @Published var selectedEndpointIndex: Int = 0
+    @Published var indexingProgress = PhotoVault.IndexingProgress()
     @Published var summary = PhotoVault.LibrarySummary()
     @Published var metrics = BeamHTTPServer.LiveMetrics()
     @Published var pin: String = ""
@@ -37,8 +59,6 @@ final class BeamEngine: ObservableObject {
     @Published var allowCloudOriginals: Bool = false {
         didSet { server.setAllowCloudOriginals(allowCloudOriginals) }
     }
-    /// User choice: false = Copy Only (never offer deletion on iPhone);
-    /// true = Track PC-verified files and unlock one-tap Space Cleanup afterward.
     @Published var enableSpaceCleanup: Bool = UserDefaults.standard.bool(forKey: "beam.enableSpaceCleanup") {
         didSet {
             UserDefaults.standard.set(enableSpaceCleanup, forKey: "beam.enableSpaceCleanup")
@@ -49,20 +69,48 @@ final class BeamEngine: ObservableObject {
             }
         }
     }
-    @Published var preferDirectHTTPS: Bool = true
     @Published var verifiedCount: Int = 0
     @Published var verifiedBytes: Int64 = 0
-    @Published var statusBanner: String? = nil
+    @Published var toastMessage: String? = nil
+
+    // ND Labs Remote Control & Kill-Switch / Live Update state
+    @Published var controlEvaluation: ControlEvaluation = .allowed(
+        updateAvailable: false,
+        banner: nil,
+        downloadURL: "https://neurodevlabs.cloud/beam/",
+        latestVersion: "1.0.0"
+    )
+    @Published var controlConfig = AppControlConfig()
 
     let vault = PhotoVault()
-    lazy var server = BeamHTTPServer(vault: vault)
+    let remoteControl = RemoteControlManager()
+    lazy var server = BeamHTTPServer(vault: vault, remoteControl: remoteControl)
     private var networkPollTimer: Timer?
+    private var controlPollTimer: Timer?
 
     init() {
         pin = String(format: "%04d", Int.random(in: 1000...9999))
+        let (initialEval, initialCfg) = remoteControl.currentSnapshot()
+        controlEvaluation = initialEval
+        controlConfig = initialCfg
+
         server.setCleanupEnabled(enableSpaceCleanup)
         refreshNetwork()
         checkInitialPermission()
+
+        remoteControl.onEvaluationChanged = { [weak self] eval, cfg in
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.controlEvaluation = eval
+                self.controlConfig = cfg
+                if self.isBlockedByNDLabs {
+                    self.server.stop()
+                    AwakeGuardian.shared.deactivate()
+                } else if self.phase == .ready && !self.metrics.isRunning {
+                    self.restartServerIfReady()
+                }
+            }
+        }
 
         server.onMetricsUpdate = { [weak self] m in
             guard let self = self else { return }
@@ -93,6 +141,18 @@ final class BeamEngine: ObservableObject {
                 self?.refreshNetwork()
             }
         }
+
+        // Background ND Labs check on launch and every 3 minutes when internet is reachable
+        Task { await remoteControl.refreshFromNDLabs() }
+        controlPollTimer = Timer.scheduledTimer(withTimeInterval: 180.0, repeats: true) { [weak self] _ in
+            guard let rc = self?.remoteControl else { return }
+            Task { await rc.refreshFromNDLabs() }
+        }
+    }
+
+    var isBlockedByNDLabs: Bool {
+        if case .allowed = controlEvaluation { return false }
+        return true
     }
 
     var activeEndpoint: LocalEndpoint? {
@@ -101,19 +161,20 @@ final class BeamEngine: ObservableObject {
         return endpoints[idx]
     }
 
-    var primaryURL: String {
-        guard let ep = activeEndpoint else { return "Turn on Wi‑Fi or Personal Hotspot" }
-        let pinSuffix = requirePIN ? "?pin=\(pin)" : ""
-        if preferDirectHTTPS && metrics.tlsAvailable {
-            return "https://\(ep.ip):\(metrics.httpsPort)\(pinSuffix)"
-        }
-        return "http://\(ep.ip):\(metrics.httpPort)\(pinSuffix)"
-    }
-
     var instantHTTPURL: String {
         guard let ep = activeEndpoint else { return "" }
         let pinSuffix = requirePIN ? "?pin=\(pin)" : ""
         return "http://\(ep.ip):\(metrics.httpPort)\(pinSuffix)"
+    }
+
+    func showToast(_ msg: String) {
+        toastMessage = msg
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            if self.toastMessage == msg {
+                self.toastMessage = nil
+            }
+        }
     }
 
     func checkInitialPermission() {
@@ -142,18 +203,34 @@ final class BeamEngine: ObservableObject {
     }
 
     func startEverything() async {
+        guard !isBlockedByNDLabs else { return }
         phase = .indexing
         AwakeGuardian.shared.activate()
         refreshNetwork()
-        summary = await vault.rebuildIndex(deviceName: UIDevice.current.name, allowNetworkOriginals: allowCloudOriginals)
+        summary = await vault.rebuildIndex(
+            deviceName: UIDevice.current.name,
+            allowNetworkOriginals: allowCloudOriginals
+        ) { prog in
+            Task { @MainActor [weak self] in
+                self?.indexingProgress = prog
+            }
+        }
         phase = .ready
         restartServerIfReady()
     }
 
     func rescanLibrary() async {
-        summary = await vault.rebuildIndex(deviceName: UIDevice.current.name, allowNetworkOriginals: allowCloudOriginals)
-        verifiedCount = vault.verifiedCount()
-        verifiedBytes = vault.verifiedBytes()
+        summary = await vault.rebuildIndex(
+            deviceName: UIDevice.current.name,
+            allowNetworkOriginals: allowCloudOriginals
+        ) { prog in
+            Task { @MainActor [weak self] in
+                self?.indexingProgress = prog
+            }
+        }
+        verifiedCount = enableSpaceCleanup ? vault.verifiedCount() : 0
+        verifiedBytes = enableSpaceCleanup ? vault.verifiedBytes() : 0
+        showToast("Library rescanned: \((summary.photoCount + summary.videoCount).formatted()) originals")
     }
 
     func refreshNetwork() {
@@ -169,7 +246,7 @@ final class BeamEngine: ObservableObject {
     }
 
     func restartServerIfReady() {
-        guard phase == .ready else { return }
+        guard phase == .ready, !isBlockedByNDLabs else { return }
         let ips = endpoints.map(\.ip)
         let activePIN = requirePIN ? pin : ""
         server.start(ips: ips, pin: activePIN)
@@ -178,6 +255,17 @@ final class BeamEngine: ObservableObject {
     func rotatePIN() {
         pin = String(format: "%04d", Int.random(in: 1000...9999))
         restartServerIfReady()
+        showToast("Rotated pairing PIN to \(pin)")
+    }
+
+    func refreshControlNow() {
+        Task {
+            await remoteControl.refreshFromNDLabs()
+            let (eval, cfg) = remoteControl.currentSnapshot()
+            controlEvaluation = eval
+            controlConfig = cfg
+            showToast("Synced status with ND Labs (v\(cfg.latestVersion))")
+        }
     }
 
     func freeUpVerifiedSpace() {
@@ -186,11 +274,11 @@ final class BeamEngine: ObservableObject {
             do {
                 let count = try await vault.deleteVerifiedItems()
                 if count > 0 {
-                    statusBanner = "Moved \(count) verified items to Recently Deleted."
+                    showToast("Moved \(count.formatted()) verified items to Recently Deleted")
                     await rescanLibrary()
                 }
             } catch {
-                statusBanner = "Deletion cancelled or not permitted."
+                showToast("Deletion cancelled or not permitted")
             }
         }
     }
@@ -199,467 +287,659 @@ final class BeamEngine: ObservableObject {
         vault.clearVerified()
         verifiedCount = 0
         verifiedBytes = 0
-        statusBanner = "Kept all originals on iPhone."
+        showToast("Kept all originals on iPhone")
     }
 }
 
-// MARK: - Main iPhone Interface
+// MARK: - Main Stitch Carbon & Neon Green iPhone Cockpit
 
 struct ContentView: View {
     @EnvironmentObject private var engine: BeamEngine
     @State private var showConfirmDelete = false
     @State private var showSettings = false
-    @State private var copiedToast = false
-
-    private let bg = Color(red: 0.045, green: 0.05, blue: 0.065)
-    private let card = Color(red: 0.095, green: 0.105, blue: 0.13)
-    private let border = Color.white.opacity(0.09)
-    private let amber = Color(red: 0.98, green: 0.73, blue: 0.22)
-    private let mint = Color(red: 0.20, green: 0.86, blue: 0.58)
 
     var body: some View {
         NavigationStack {
             ZStack {
-                bg.ignoresSafeArea()
+                BeamPalette.surface.ignoresSafeArea()
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 16) {
-                        headerBar
-                        switch engine.phase {
-                        case .needsPermission:
-                            permissionCard(denied: false)
-                        case .permissionDenied:
-                            permissionCard(denied: true)
-                        case .indexing:
-                            indexingCard
-                        case .ready:
-                            connectionCard
-                            afterTransferModeCard
-                            liveTelemetryCard
-                            librarySummaryCard
-                            if engine.enableSpaceCleanup && engine.verifiedCount > 0 {
-                                freeSpaceCard
-                            }
-                            offlineHotspotTipCard
-                        }
+                if engine.isBlockedByNDLabs {
+                    ndLabsLockoutView
+                        .padding(16)
+                } else {
+                    switch engine.phase {
+                    case .needsPermission:
+                        permissionScreen(denied: false)
+                    case .permissionDenied:
+                        permissionScreen(denied: true)
+                    case .indexing:
+                        indexingScreen
+                    case .ready:
+                        readyCockpitScreen
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 8)
-                    .padding(.bottom, 32)
                 }
             }
             .sheet(isPresented: $showSettings) {
                 settingsSheet
             }
             .confirmationDialog(
-                "Free up \(ByteCountFormatter.string(fromByteCount: engine.verifiedBytes, countStyle: .file))?",
+                "Move \(engine.verifiedCount.formatted()) Verified Items to Recently Deleted?",
                 isPresented: $showConfirmDelete,
                 titleVisibility: .visible
             ) {
-                Button("Move \(engine.verifiedCount) Verified Items to Recently Deleted", role: .destructive) {
+                Button(
+                    "Move \(engine.verifiedCount.formatted()) Items (\(ByteCountFormatter.string(fromByteCount: engine.verifiedBytes, countStyle: .file)))",
+                    role: .destructive
+                ) {
                     engine.freeUpVerifiedSpace()
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Only photos and videos verified byte-for-byte on your PC will be removed. iOS keeps them in Recently Deleted for 30 days as a safety net.")
+                Text("\(ByteCountFormatter.string(fromByteCount: engine.verifiedBytes, countStyle: .file)) of PC-verified originals will move to iOS Recently Deleted, where they remain recoverable for 30 days.")
             }
         }
     }
 
-    private var headerBar: some View {
-        HStack(spacing: 12) {
+    // MARK: - Shared Header & ND Labs Footer
+
+    private func topHeader(showSettingsButton: Bool, trailingBadge: String? = nil) -> some View {
+        HStack(spacing: 10) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(amber.opacity(0.16))
-                    .frame(width: 42, height: 42)
-                Image(systemName: "bolt.horizontal.fill")
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(amber)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(BeamPalette.neon)
+                    .frame(width: 36, height: 36)
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 17, weight: .black))
+                    .foregroundStyle(BeamPalette.onNeon)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Beam")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text("100% Offline iPhone → PC Bulk Transfer")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text("Beam")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(BeamPalette.onSurface)
+                    Text("ND LABS")
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .tracking(0.6)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(BeamPalette.containerHigh)
+                        .foregroundStyle(BeamPalette.neon)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+                Text("100% Offline · 0 KB Internet")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BeamPalette.onSurfaceVariant)
             }
             Spacer()
-            if engine.phase == .ready {
+            if let badge = trailingBadge {
+                Text(badge)
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(BeamPalette.containerHigh)
+                    .foregroundStyle(BeamPalette.onSurfaceVariant)
+                    .clipShape(Capsule())
+            }
+            if showSettingsButton {
                 Button {
                     showSettings = true
                 } label: {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .frame(width: 38, height: 38)
-                        .background(card)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(border, lineWidth: 1))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(BeamPalette.onSurface)
+                        .frame(width: 36, height: 36)
+                        .background(BeamPalette.containerLowest)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .stroke(BeamPalette.outlineVariant, lineWidth: 1)
+                        )
                 }
             }
         }
     }
 
-    private func permissionCard(denied: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: "photo.stack.fill")
-                .font(.system(size: 32))
-                .foregroundStyle(amber)
-            Text(denied ? "Photo Access Needed" : "Move 80+ GB to Windows Without Internet")
-                .font(.system(size: 21, weight: .bold))
-                .foregroundStyle(.white)
-            Text(denied
-                 ? "Open iOS Settings → Beam → Photos and select Full Access so Beam can stream your original photos and videos."
-                 : "Beam starts a high-speed local server right on your iPhone. Open the address in Edge or Chrome on your laptop — works on Wi‑Fi or Personal Hotspot with zero internet.")
-                .font(.system(size: 14))
-                .foregroundStyle(.white.opacity(0.7))
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button {
-                if denied, let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
-                } else {
-                    engine.requestPhotoPermission()
-                }
-            } label: {
-                HStack {
-                    Spacer()
-                    Text(denied ? "Open iOS Settings" : "Grant Full Photo Library Access")
-                        .font(.system(size: 16, weight: .bold))
-                    Spacer()
-                }
-                .padding(.vertical, 14)
-                .background(amber)
-                .foregroundStyle(.black)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-        }
-        .padding(20)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(border, lineWidth: 1))
-    }
-
-    private var indexingCard: some View {
-        VStack(spacing: 14) {
-            ProgressView()
-                .tint(amber)
-                .scaleEffect(1.25)
-            Text("Indexing full-resolution originals…")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
-            Text("Grouping by Year / Month and computing byte-exact sizes")
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.55))
+    private var ndLabsSignatureFooter: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(BeamPalette.neon)
+                .frame(width: 5, height: 5)
+            Text("Product of ND Labs · v\(engine.remoteControl.versionString)")
+                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(BeamPalette.onSurfaceVariant)
         }
         .frame(maxWidth: .infinity)
-        .padding(28)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(border, lineWidth: 1))
+        .padding(.top, 6)
     }
 
-    private var connectionCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                HStack(spacing: 7) {
-                    Circle()
-                        .fill(engine.activeEndpoint != nil ? mint : .orange)
-                        .frame(width: 8, height: 8)
-                    Text(engine.activeEndpoint.map { "\($0.kind.rawValue) · Zero Internet Used" } ?? "No Wi‑Fi or Hotspot Yet")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(engine.activeEndpoint != nil ? mint : .orange)
+    // MARK: - Screen 1: Stitch Permission Gate
+
+    private func permissionScreen(denied: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            topHeader(showSettingsButton: false)
+
+            Spacer()
+
+            VStack(alignment: .leading, spacing: 16) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(denied ? BeamPalette.errorContainer : BeamPalette.containerLow)
+                        .frame(width: 56, height: 56)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(BeamPalette.outlineVariant, lineWidth: 1)
+                        )
+                    Image(systemName: denied ? "eye.slash" : "photo.on.rectangle.angled")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(denied ? BeamPalette.error : BeamPalette.neon)
                 }
-                Spacer()
-                if engine.requirePIN {
-                    Text("PIN \(engine.pin)")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+
+                if denied {
+                    Text("Photo Access Required")
+                        .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.08))
-                        .foregroundStyle(.white)
+                        .background(BeamPalette.errorContainer)
+                        .foregroundStyle(BeamPalette.error)
+                        .clipShape(Capsule())
+                }
+
+                Text(denied ? "Full Access is off in iOS Settings" : "Read raw originals")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(BeamPalette.onSurface)
+
+                Text(denied
+                     ? "Limited or denied access blocks Beam from reading raw HEIC/MOV originals and exact byte sizes. Switch Photo Access to Full Access in Settings to start transferring."
+                     : "Beam needs Full Photo Library Access to stream unmodified HEIC, ProRAW, and 4K MOV files directly over your local Wi‑Fi or Personal Hotspot.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(BeamPalette.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if denied {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Path in iOS Settings")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(BeamPalette.onSurfaceVariant)
+                        Text("Settings → Beam → Photos → Full Access")
+                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                            .foregroundStyle(BeamPalette.onSurface)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(BeamPalette.containerLowest)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "lock.shield")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(BeamPalette.neon)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Zero Cloud · Copy Only Default")
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .foregroundStyle(BeamPalette.onSurface)
+                                Text("Your photos never leave your local radio link. Nothing is modified or deleted unless you explicitly opt in.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(BeamPalette.onSurfaceVariant)
+                            }
+                        }
+                        Divider().background(BeamPalette.outlineVariant)
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "sparkles.tv")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(BeamPalette.neon)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Exact Byte-for-Byte Originals")
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .foregroundStyle(BeamPalette.onSurface)
+                                Text("Streams raw PHAssetResource chunks with flat memory pressure and pairs Live Photos automatically.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(BeamPalette.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .background(BeamPalette.containerLowest)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+                }
+            }
+
+            Spacer()
+
+            VStack(spacing: 8) {
+                Button {
+                    if denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    } else {
+                        engine.requestPhotoPermission()
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: denied ? "gearshape" : "checkmark.shield")
+                        Text(denied ? "Open iOS Settings" : "Grant Full Photo Library Access")
+                            .font(.system(size: 14.5, weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .background(BeamPalette.neon)
+                    .foregroundStyle(BeamPalette.onNeon)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                ndLabsSignatureFooter
+            }
+        }
+        .padding(16)
+    }
+
+    // MARK: - Screen 2: Stitch Live Indexing Screen (Zero Hardcoded Values)
+
+    private var indexingScreen: some View {
+        let prog = engine.indexingProgress
+        let pct = prog.totalAssets > 0
+            ? min(100.0, (Double(prog.scannedAssets) / Double(prog.totalAssets)) * 100.0)
+            : 0.0
+
+        return VStack(alignment: .leading, spacing: 18) {
+            topHeader(showSettingsButton: false, trailingBadge: "PhotoKit Scan")
+
+            Spacer()
+
+            VStack(alignment: .leading, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(BeamPalette.containerLow)
+                        .frame(width: 48, height: 48)
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+                    ProgressView()
+                        .tint(BeamPalette.neon)
+                }
+
+                Text("Indexing full-resolution originals…")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(BeamPalette.onSurface)
+
+                Text("Reading exact PHAssetResource byte sizes, pairing Live Photos, and planning YYYY/MM Month folders.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(BeamPalette.onSurfaceVariant)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("\(prog.scannedAssets.formatted()) / \(prog.totalAssets.formatted()) assets")
+                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                            .foregroundStyle(BeamPalette.onSurface)
+                        Spacer()
+                        Text(String(format: "%.1f%%", pct))
+                            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(BeamPalette.neon)
+                    }
+
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(BeamPalette.containerHighest)
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(BeamPalette.neon)
+                                .frame(width: geo.size.width * CGFloat(pct / 100.0))
+                        }
+                    }
+                    .frame(height: 10)
+
+                    HStack(spacing: 8) {
+                        statTile(label: "Photos", value: prog.photos.formatted(), highlight: false)
+                        statTile(label: "Videos", value: prog.videos.formatted(), highlight: false)
+                        statTile(
+                            label: "Indexed",
+                            value: ByteCountFormatter.string(fromByteCount: prog.indexedBytes, countStyle: .file),
+                            highlight: true
+                        )
+                    }
+                }
+                .padding(16)
+                .background(BeamPalette.containerLowest)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+
+                if !prog.topFolders.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Planned PC Folders")
+                                .font(.system(size: 14.5, weight: .semibold))
+                                .foregroundStyle(BeamPalette.onSurface)
+                            Spacer()
+                            Text("FilePlanner")
+                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .foregroundStyle(BeamPalette.onSurfaceVariant)
+                        }
+                        ForEach(prog.topFolders) { f in
+                            HStack {
+                                Text("\(f.folder)/")
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(BeamPalette.onSurface)
+                                Spacer()
+                                Text(ByteCountFormatter.string(fromByteCount: f.bytes, countStyle: .file))
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(BeamPalette.onSurfaceVariant)
+                            }
+                            .padding(.vertical, 3)
+                        }
+                    }
+                    .padding(16)
+                    .background(BeamPalette.containerLowest)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+                }
+            }
+
+            Spacer()
+
+            ndLabsSignatureFooter
+        }
+        .padding(16)
+    }
+
+    // MARK: - Screen 3: Stitch Ready-to-Beam Cockpit
+
+    private var readyCockpitScreen: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 12) {
+                topHeader(showSettingsButton: true)
+
+                if let toast = engine.toastMessage {
+                    HStack {
+                        Text(toast)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(BeamPalette.onNeon)
+                        Spacer()
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(BeamPalette.onNeon)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+
+                // Optional ND Labs update / announcement banner
+                if case .allowed(let updateAvail, let banner, let dlURL, let latestVer) = engine.controlEvaluation,
+                   (updateAvail || banner != nil) {
+                    ndLabsAnnouncementBanner(
+                        updateAvailable: updateAvail,
+                        banner: banner,
+                        downloadURL: dlURL,
+                        latestVersion: latestVer
+                    )
+                }
+
+                networkPairingCard
+                afterTransferModeCard
+
+                if engine.enableSpaceCleanup && engine.verifiedCount > 0 {
+                    verifiedCleanupCard
+                }
+
+                liveTelemetryCard
+                librarySummaryCard
+                hotspotProTipCard
+                ndLabsSignatureFooter
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
+        }
+    }
+
+    private func ndLabsAnnouncementBanner(
+        updateAvailable: Bool,
+        banner: String?,
+        downloadURL: String,
+        latestVersion: String
+    ) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: updateAvailable ? "arrow.down.circle.fill" : "megaphone.fill")
+                .foregroundStyle(BeamPalette.neon)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(updateAvailable ? "Beam v\(latestVersion) Available from ND Labs" : "ND Labs Notice")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(BeamPalette.onSurface)
+                if let b = banner {
+                    Text(b)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(BeamPalette.onSurfaceVariant)
+                }
+            }
+            Spacer()
+            if updateAvailable, let u = URL(string: downloadURL) {
+                Link("Update", destination: u)
+                    .font(.system(size: 11.5, weight: .bold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(BeamPalette.neon)
+                    .foregroundStyle(BeamPalette.onNeon)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            }
+        }
+        .padding(12)
+        .background(BeamPalette.containerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.neon.opacity(0.45), lineWidth: 1))
+    }
+
+    private var networkPairingCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(engine.activeEndpoint != nil ? BeamPalette.neon : BeamPalette.error)
+                        .frame(width: 7, height: 7)
+                    Text(engine.activeEndpoint.map { "\($0.kind.rawValue) (\($0.interface))" } ?? "Turn on Wi‑Fi or Personal Hotspot")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(engine.activeEndpoint != nil ? BeamPalette.neon : BeamPalette.error)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(engine.activeEndpoint != nil ? BeamPalette.successContainer : BeamPalette.errorContainer)
+                .clipShape(Capsule())
+
+                Spacer()
+
+                if engine.requirePIN {
+                    Text("PIN \(engine.pin)")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(BeamPalette.containerHigh)
+                        .foregroundStyle(BeamPalette.onSurface)
                         .clipShape(Capsule())
                 }
             }
 
             if engine.endpoints.count > 1 {
-                Picker("Interface", selection: $engine.selectedEndpointIndex) {
+                HStack(spacing: 4) {
                     ForEach(Array(engine.endpoints.enumerated()), id: \.offset) { idx, ep in
-                        Text("\(ep.kind.rawValue) (\(ep.ip))").tag(idx)
+                        let selected = (idx == engine.selectedEndpointIndex)
+                        Button {
+                            engine.selectedEndpointIndex = idx
+                        } label: {
+                            Text("\(ep.kind.rawValue) (\(ep.interface))")
+                                .font(.system(size: 11, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .background(selected ? BeamPalette.containerLowest : Color.clear)
+                                .foregroundStyle(selected ? BeamPalette.onSurface : BeamPalette.onSurfaceVariant)
+                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .stroke(selected ? BeamPalette.outlineVariant : Color.clear, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-                .pickerStyle(.segmented)
+                .padding(4)
+                .background(BeamPalette.container)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
             }
 
             if engine.activeEndpoint != nil {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("TYPE THIS IN EDGE OR CHROME ON YOUR PC")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(.white.opacity(0.48))
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Open on Windows Edge / Chrome")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(BeamPalette.onSurfaceVariant)
 
-                    Button {
-                        UIPasteboard.general.string = engine.instantHTTPURL
-                        copiedToast = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { copiedToast = false }
-                    } label: {
-                        HStack {
+                        Button {
+                            UIPasteboard.general.string = engine.instantHTTPURL
+                            engine.showToast("Copied \(engine.instantHTTPURL)")
+                        } label: {
                             Text(engine.instantHTTPURL)
-                                .font(.system(size: 17, weight: .bold, design: .monospaced))
-                                .foregroundStyle(amber)
+                                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(BeamPalette.neon)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.65)
-                            Spacer()
-                            Image(systemName: copiedToast ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.7))
                         }
-                        .padding(13)
-                        .background(Color.black.opacity(0.38))
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(amber.opacity(0.35), lineWidth: 1))
-                    }
-                }
+                        .buttonStyle(.plain)
 
-                HStack(spacing: 16) {
+                        Text(engine.metrics.tlsAvailable
+                             ? "Tap URL to copy · SAN-HTTPS active on :\(engine.metrics.httpsPort)"
+                             : "Tap URL to copy · Local HTTP on :\(engine.metrics.httpPort)")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(BeamPalette.onSurfaceVariant)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
                     if let qr = QRGenerator.make(from: engine.instantHTTPURL) {
                         Image(uiImage: qr)
                             .interpolation(.none)
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 108, height: 108)
-                            .padding(8)
-                            .background(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .frame(width: 64, height: 64)
+                            .padding(5)
+                            .background(Color.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
+                }
+                .padding(12)
+                .background(BeamPalette.containerLow)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
 
-                    VStack(alignment: .leading, spacing: 7) {
-                        Label("1. Open the link above on your laptop", systemImage: "laptopcomputer")
-                        Label("2. Click Direct Folder Mode (or ZIP)", systemImage: "folder.fill")
-                        Label("3. Unplug nothing — resumes anytime", systemImage: "arrow.clockwise.circle.fill")
-                    }
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.78))
+                Divider().background(BeamPalette.outlineVariant)
+
+                HStack(spacing: 8) {
+                    quickStep(num: "1. Open", desc: "Link on PC")
+                    quickStep(num: "2. Pick", desc: "Folder or ZIP")
+                    quickStep(num: "3. Beam", desc: "Resumes anytime")
                 }
             } else {
-                Text("Connect both your iPhone and Windows PC to the same Wi‑Fi — OR turn on **Settings → Personal Hotspot** on this iPhone and connect your PC to it (uses zero mobile data).")
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(.white.opacity(0.75))
+                Text("Connect both devices to the same Wi‑Fi — or turn ON Personal Hotspot in iOS Settings (Mobile Data can stay OFF) and connect your Windows PC directly.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BeamPalette.onSurfaceVariant)
             }
         }
-        .padding(18)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(border, lineWidth: 1))
+        .padding(16)
+        .background(BeamPalette.containerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
     }
 
-    private var liveTelemetryCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("LIVE LINK TELEMETRY")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(.white.opacity(0.48))
-                Spacer()
-                Text(engine.metrics.connectedClient ?? "Waiting for PC browser…")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(engine.metrics.connectedClient != nil ? mint : .white.opacity(0.45))
-            }
-
-            HStack(spacing: 12) {
-                metricBox(
-                    title: "SPEED",
-                    value: String(format: "%.1f MB/s", engine.metrics.throughputBytesPerSec / 1_048_576.0),
-                    accent: engine.metrics.throughputBytesPerSec > 0 ? mint : .white
-                )
-                metricBox(
-                    title: "SENT THIS SESSION",
-                    value: ByteCountFormatter.string(fromByteCount: engine.metrics.bytesSentSession, countStyle: .file),
-                    accent: .white
-                )
-                metricBox(
-                    title: "STREAMS",
-                    value: "\(engine.metrics.activeStreams) active",
-                    accent: engine.metrics.activeStreams > 0 ? amber : .white.opacity(0.8)
-                )
-            }
-
-            if let banner = engine.statusBanner {
-                Text(banner)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(mint)
-            }
-        }
-        .padding(18)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(border, lineWidth: 1))
-    }
-
-    private func metricBox(title: String, value: String, accent: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.white.opacity(0.42))
-            Text(value)
-                .font(.system(size: 14, weight: .bold, design: .monospaced))
-                .foregroundStyle(accent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+    private func quickStep(num: String, desc: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(num)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(BeamPalette.neon)
+            Text(desc)
+                .font(.system(size: 11.5))
+                .foregroundStyle(BeamPalette.onSurfaceVariant)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(11)
-        .background(Color.black.opacity(0.28))
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-    }
-
-    private var librarySummaryCard: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("READY ON IPHONE")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(.white.opacity(0.48))
-                Text("\(engine.summary.photoCount) photos · \(engine.summary.videoCount) videos")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text("Original HEIC / MOV / ProRes · \(ByteCountFormatter.string(fromByteCount: engine.summary.totalBytes, countStyle: .file))")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.white.opacity(0.58))
-            }
-            Spacer()
-            Button {
-                Task { await engine.rescanLibrary() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.8))
-                    .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.07))
-                    .clipShape(Circle())
-            }
-        }
-        .padding(18)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(border, lineWidth: 1))
     }
 
     private var afterTransferModeCard: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("AFTER TRANSFER")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(.white.opacity(0.48))
+                Text("After-Transfer Mode")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(BeamPalette.onSurface)
                 Spacer()
-                Text(engine.enableSpaceCleanup ? "Cleanup Optional" : "Read-Only Safe")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(engine.enableSpaceCleanup ? mint : amber)
+                Text("Synced with PC")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(BeamPalette.onSurfaceVariant)
             }
 
-            HStack(spacing: 8) {
-                modeChoiceButton(
-                    title: "Copy Only",
-                    subtitle: "Keep all files on iPhone",
-                    icon: "lock.shield",
-                    selected: !engine.enableSpaceCleanup,
-                    accent: amber
-                ) {
+            HStack(spacing: 4) {
+                segmentedTab(title: "Copy Only (Default)", selected: !engine.enableSpaceCleanup) {
                     engine.enableSpaceCleanup = false
                 }
-
-                modeChoiceButton(
-                    title: "Copy + Free Space",
-                    subtitle: "Offer verified cleanup",
-                    icon: "sparkles",
-                    selected: engine.enableSpaceCleanup,
-                    accent: mint
-                ) {
+                segmentedTab(title: "Copy + Free Space", selected: engine.enableSpaceCleanup) {
                     engine.enableSpaceCleanup = true
                 }
             }
+            .padding(4)
+            .background(BeamPalette.container)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
 
             Text(engine.enableSpaceCleanup
-                 ? "Beam will track files verified byte-for-byte on your PC and let you move them to Recently Deleted (30-day safety net) when you tap Free Up Space."
-                 : "Copy Only mode: Beam never deletes or offers to delete anything from your iPhone.")
+                 ? "Tracks items verified byte-for-byte on PC and unlocks Verified Space Cleanup."
+                 : "Read-only safe: keeps all originals untouched on iPhone and never prompts for deletion.")
                 .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.58))
-                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(BeamPalette.onSurfaceVariant)
         }
-        .padding(18)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(border, lineWidth: 1))
+        .padding(16)
+        .background(BeamPalette.containerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
     }
 
-    private func modeChoiceButton(
-        title: String,
-        subtitle: String,
-        icon: String,
-        selected: Bool,
-        accent: Color,
-        action: @escaping () -> Void
-    ) -> some View {
+    private func segmentedTab(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Image(systemName: icon)
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(selected ? accent : .white.opacity(0.55))
-                    Text(title)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(11)
-            .background(selected ? accent.opacity(0.14) : Color.black.opacity(0.28))
-            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(selected ? accent.opacity(0.55) : Color.white.opacity(0.07), lineWidth: 1)
-            )
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7)
+                .background(selected ? BeamPalette.containerLowest : Color.clear)
+                .foregroundStyle(selected ? BeamPalette.onSurface : BeamPalette.onSurfaceVariant)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .stroke(selected ? BeamPalette.outlineVariant : Color.clear, lineWidth: 1)
+                )
         }
         .buttonStyle(.plain)
     }
 
-    private var freeSpaceCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private var verifiedCleanupCard: some View {
+        let sizeLabel = ByteCountFormatter.string(fromByteCount: engine.verifiedBytes, countStyle: .file)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Image(systemName: "checkmark.shield.fill")
-                    .foregroundStyle(mint)
-                Text("\(engine.verifiedCount) items verified on your PC")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
+                Text("Verified Space Cleanup")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(BeamPalette.onSurface)
                 Spacer()
+                Text(sizeLabel)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(BeamPalette.error)
             }
-            Text("Your laptop confirmed \(ByteCountFormatter.string(fromByteCount: engine.verifiedBytes, countStyle: .file)) written cleanly to disk. Want to free up space or keep them on iPhone?")
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.68))
+            Text("\(engine.verifiedCount.formatted()) items confirmed byte-for-byte on PC disk. Moves only verified items to iOS Recently Deleted (30-day safety net).")
+                .font(.system(size: 12))
+                .foregroundStyle(BeamPalette.onSurfaceVariant)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Button {
                     showConfirmDelete = true
                 } label: {
-                    HStack {
-                        Spacer()
-                        Text("Free Up \(ByteCountFormatter.string(fromByteCount: engine.verifiedBytes, countStyle: .file))")
-                            .font(.system(size: 14.5, weight: .bold))
-                        Spacer()
-                    }
-                    .padding(.vertical, 12)
-                    .background(mint)
-                    .foregroundStyle(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    Text("Free Up \(sizeLabel)")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(BeamPalette.error)
+                        .foregroundStyle(BeamPalette.onNeon)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
 
                 Button {
@@ -667,75 +947,275 @@ struct ContentView: View {
                 } label: {
                     Text("Keep on iPhone")
                         .font(.system(size: 13.5, weight: .semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .background(Color.white.opacity(0.08))
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(BeamPalette.containerLow)
+                        .foregroundStyle(BeamPalette.onSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
                 }
             }
         }
-        .padding(18)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(mint.opacity(0.35), lineWidth: 1))
+        .padding(16)
+        .background(BeamPalette.containerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.error, lineWidth: 1))
     }
 
-    private var offlineHotspotTipCard: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "personalhotspot")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(amber)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Fastest Trick (No Router, Zero Data)")
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(.white)
-                Text("Turn OFF Mobile Data if you want, turn ON Personal Hotspot, and connect your Windows laptop directly to your iPhone's Wi‑Fi. Direct radio link = 45–80 MB/s (~15 min for 77 GB) with 0 KB of internet used.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .fixedSize(horizontal: false, vertical: true)
+    private var liveTelemetryCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Live Link Telemetry")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(BeamPalette.onSurface)
+                Spacer()
+                Text(engine.metrics.connectedClient ?? "Waiting for PC…")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(engine.metrics.connectedClient != nil ? BeamPalette.neon : BeamPalette.onSurfaceVariant)
+            }
+
+            HStack(spacing: 8) {
+                statTile(
+                    label: "Speed",
+                    value: String(format: "%.1f MB/s", engine.metrics.throughputBytesPerSec / 1_048_576.0),
+                    highlight: engine.metrics.throughputBytesPerSec > 0
+                )
+                statTile(
+                    label: "Sent",
+                    value: ByteCountFormatter.string(fromByteCount: engine.metrics.bytesSentSession, countStyle: .file),
+                    highlight: false
+                )
+                statTile(
+                    label: "Streams",
+                    value: "\(engine.metrics.activeStreams) active",
+                    highlight: engine.metrics.activeStreams > 0
+                )
             }
         }
         .padding(16)
-        .background(card.opacity(0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(border, lineWidth: 1))
+        .background(BeamPalette.containerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
     }
+
+    private func statTile(label: String, value: String, highlight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(BeamPalette.onSurfaceVariant)
+            Text(value)
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .foregroundStyle(highlight ? BeamPalette.neon : BeamPalette.onSurface)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(BeamPalette.containerLow)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    private var librarySummaryCard: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(UIDevice.current.name) Library")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(BeamPalette.onSurface)
+                Text("\(engine.summary.photoCount.formatted()) photos · \(engine.summary.videoCount.formatted()) videos · \(ByteCountFormatter.string(fromByteCount: engine.summary.totalBytes, countStyle: .file))")
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .foregroundStyle(BeamPalette.onSurfaceVariant)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            Spacer()
+            Button {
+                Task { await engine.rescanLibrary() }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("Rescan")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 8)
+                .background(BeamPalette.containerLow)
+                .foregroundStyle(BeamPalette.onSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+            }
+        }
+        .padding(16)
+        .background(BeamPalette.containerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+    }
+
+    private var hotspotProTipCard: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "personalhotspot")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(BeamPalette.neon)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Personal Hotspot Pro-Tip")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(BeamPalette.onSurface)
+                Text("Turn Mobile Data OFF and Personal Hotspot ON, then connect your Windows laptop. Creates a direct Wi‑Fi radio link with zero router bottleneck and 0 KB internet.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BeamPalette.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .background(BeamPalette.container)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+    }
+
+    // MARK: - ND Labs Remote Deactivation / Forced Update Lockout Screen
+
+    private var ndLabsLockoutView: some View {
+        let title: String
+        let message: String
+        let actionLabel: String
+        let actionURLString: String
+
+        switch engine.controlEvaluation {
+        case .blockedDeactivated(let t, let m, let u):
+            title = t
+            message = m
+            actionLabel = "Visit ND Labs Portal"
+            actionURLString = u
+        case .blockedForceUpdate(let cur, let req, let latest, let u, let notes):
+            title = "Update Required (Beam v\(latest))"
+            message = "Installed version v\(cur) is below the minimum supported release (v\(req)). \(notes ?? "Download the latest verified build from ND Labs to continue.")"
+            actionLabel = "Download Beam v\(latest)"
+            actionURLString = u
+        case .allowed:
+            title = ""
+            message = ""
+            actionLabel = "Open ND Labs"
+            actionURLString = "https://neurodevlabs.cloud/beam/"
+        }
+
+        return VStack(alignment: .leading, spacing: 18) {
+            topHeader(showSettingsButton: false, trailingBadge: "ND Labs Control")
+
+            Spacer()
+
+            VStack(alignment: .leading, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(BeamPalette.errorContainer)
+                        .frame(width: 56, height: 56)
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .font(.system(size: 24))
+                        .foregroundStyle(BeamPalette.error)
+                }
+
+                Text(title)
+                    .font(.system(size: 23, weight: .bold))
+                    .foregroundStyle(BeamPalette.onSurface)
+
+                Text(message)
+                    .font(.system(size: 14))
+                    .foregroundStyle(BeamPalette.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let url = URL(string: actionURLString) {
+                    Link(destination: url) {
+                        HStack {
+                            Image(systemName: "arrow.up.right.square")
+                            Text(actionLabel)
+                                .font(.system(size: 14.5, weight: .semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(BeamPalette.neon)
+                        .foregroundStyle(BeamPalette.onNeon)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                }
+
+                Button {
+                    engine.refreshControlNow()
+                } label: {
+                    Text("Re-check Status with ND Labs")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(BeamPalette.containerLowest)
+                        .foregroundStyle(BeamPalette.onSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+                }
+            }
+            .padding(18)
+            .background(BeamPalette.containerLowest)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+
+            Spacer()
+
+            ndLabsSignatureFooter
+        }
+    }
+
+    // MARK: - Screen 4: Stitch Settings Sheet
 
     private var settingsSheet: some View {
         NavigationStack {
             Form {
                 Section {
                     Toggle("Verified-Only Space Cleanup", isOn: $engine.enableSpaceCleanup)
+                        .tint(BeamPalette.neon)
                 } header: {
                     Text("After Transfer")
                 } footer: {
-                    Text("OFF by default (Copy Only — Beam never deletes anything). Turn ON if you want Beam to track files verified on your PC and offer a button to move them to Recently Deleted.")
+                    Text("OFF by default (Copy Only). Turn ON to unlock Free Up Space after your PC verifies each file on disk.")
                 }
+
                 Section("Security") {
-                    Toggle("Require 4-digit PIN", isOn: $engine.requirePIN)
+                    Toggle("Require 4-Digit PIN", isOn: $engine.requirePIN)
+                        .tint(BeamPalette.neon)
                     if engine.requirePIN {
                         HStack {
-                            Text("Current PIN")
+                            Text("Active Pairing PIN")
                             Spacer()
                             Text(engine.pin)
                                 .font(.system(.body, design: .monospaced).bold())
-                            Button("Rotate") { engine.rotatePIN() }
+                            Button("Rotate PIN") { engine.rotatePIN() }
                                 .buttonStyle(.bordered)
                         }
                     }
                     if engine.metrics.tlsAvailable {
-                        LabeledContent("Offline TLS Cert SHA‑256", value: engine.metrics.tlsFingerprint)
+                        LabeledContent("Offline TLS (:8443 SHA-256)", value: engine.metrics.tlsFingerprint)
                             .font(.caption.monospaced())
                     }
                 }
+
                 Section {
-                    Toggle("Fetch iCloud-offloaded originals", isOn: $engine.allowCloudOriginals)
+                    Toggle("Fetch iCloud-Offloaded Originals", isOn: $engine.allowCloudOriginals)
+                        .tint(BeamPalette.neon)
                 } header: {
                     Text("iCloud Originals")
                 } footer: {
-                    Text("Keep OFF for 100% offline local transfers. Turn ON only if some older videos are offloaded to iCloud and you want Beam to pull full originals.")
+                    Text("Keep OFF for 100% offline local transfers. Turn ON only if older items are offloaded to iCloud.")
+                }
+
+                Section {
+                    LabeledContent("Publisher", value: "Product of ND Labs")
+                    LabeledContent("Installed Version", value: "v\(engine.remoteControl.versionString)")
+                    LabeledContent("Latest ND Labs Release", value: "v\(engine.controlConfig.latestVersion)")
+                    Button("Check for Updates / Sync Policy") {
+                        engine.refreshControlNow()
+                    }
+                    if let url = URL(string: "https://neurodevlabs.cloud/beam/") {
+                        Link("Open neurodevlabs.cloud/beam", destination: url)
+                    }
+                } header: {
+                    Text("ND Labs Control & Updates")
                 }
             }
             .navigationTitle("Beam Settings")

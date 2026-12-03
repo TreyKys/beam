@@ -52,107 +52,142 @@ public final class PhotoVault: NSObject, PHPhotoLibraryChangeObserver, @unchecke
         await PHPhotoLibrary.requestAuthorization(for: .readWrite)
     }
 
-    /// Scans the photo & video library off the main thread and builds the
-    /// deterministic `YYYY/MM Month` manifest.
-    public func rebuildIndex(deviceName: String, allowNetworkOriginals: Bool = false) async -> LibrarySummary {
+    public struct FolderSummary: Equatable, Sendable, Identifiable {
+        public var id: String { folder }
+        public let folder: String
+        public let bytes: Int64
+    }
+
+    public struct IndexingProgress: Equatable, Sendable {
+        public var scannedAssets: Int = 0
+        public var totalAssets: Int = 0
+        public var photos: Int = 0
+        public var videos: Int = 0
+        public var indexedBytes: Int64 = 0
+        public var topFolders: [FolderSummary] = []
+    }
+
+    /// Scans the photo & video library off the main thread, streams real-time
+    /// progress to the UI, and builds the deterministic `YYYY/MM Month` manifest.
+    public func rebuildIndex(
+        deviceName: String,
+        allowNetworkOriginals: Bool = false,
+        onProgress: (@Sendable (IndexingProgress) -> Void)? = nil
+    ) async -> LibrarySummary {
         await withCheckedContinuation { (continuation: CheckedContinuation<LibrarySummary, Never>) in
-            DispatchQueue.global(qos: .userInitiated).async { [self] in
-                let summary = self.rebuildIndexSync(deviceName: deviceName)
+            DispatchQueue.global(qos: .userInitiated).async {
+                let opts = PHFetchOptions()
+                opts.sortDescriptors = [
+                    NSSortDescriptor(key: "creationDate", ascending: true)
+                ]
+                opts.includeAssetSourceTypes = [.typeUserLibrary, .typeiTunesSynced, .typeCloudShared]
+                let fetch = PHAsset.fetchAssets(with: opts)
+                let totalCount = fetch.count
+                let planner = FilePlanner(timeZone: .current)
+
+                var rawAssets: [(PHAsset, [PHAssetResource], AssetInput)] = []
+                rawAssets.reserveCapacity(totalCount)
+
+                var photoCount = 0
+                var videoCount = 0
+                var totalBytes: Int64 = 0
+                var totalFiles = 0
+                var folderBytes: [String: Int64] = [:]
+
+                if let cb = onProgress {
+                    cb(IndexingProgress(scannedAssets: 0, totalAssets: totalCount))
+                }
+
+                fetch.enumerateObjects { asset, idx, _ in
+                    guard asset.mediaType == .image || asset.mediaType == .video else { return }
+                    let allResources = PHAssetResource.assetResources(for: asset)
+                    var selected: [(Int, PHAssetResource, ResourceKind, Int64)] = []
+
+                    for (rIdx, res) in allResources.enumerated() {
+                        guard let kind = Self.mapResourceKind(res.type) else { continue }
+                        let rawSize = res.value(forKey: "fileSize")
+                        let size = (rawSize as? NSNumber)?.int64Value
+                            ?? (rawSize as? Int).map { Int64($0) }
+                            ?? -1
+                        selected.append((rIdx, res, kind, size))
+                    }
+                    guard !selected.isEmpty else { return }
+
+                    let inputs = selected.map { (rIdx, res, kind, size) in
+                        ResourceInput(
+                            index: rIdx,
+                            kind: kind,
+                            originalFilename: res.originalFilename,
+                            size: size
+                        )
+                    }
+                    let isVid = (asset.mediaType == .video)
+                    if isVid { videoCount += 1 } else { photoCount += 1 }
+                    totalFiles += inputs.count
+                    var assetBytes: Int64 = 0
+                    for s in selected where s.3 > 0 { assetBytes += s.3 }
+                    totalBytes += assetBytes
+
+                    let folderName = planner.folder(for: asset.creationDate)
+                    folderBytes[folderName, default: 0] += assetBytes
+
+                    rawAssets.append((
+                        asset,
+                        allResources,
+                        AssetInput(creationDate: asset.creationDate, isVideo: isVid, resources: inputs)
+                    ))
+
+                    if let cb = onProgress, (idx % 40 == 0 || idx + 1 == totalCount) {
+                        let top = folderBytes
+                            .sorted { $0.key > $1.key }
+                            .prefix(4)
+                            .map { FolderSummary(folder: $0.key, bytes: $0.value) }
+                        cb(IndexingProgress(
+                            scannedAssets: idx + 1,
+                            totalAssets: totalCount,
+                            photos: photoCount,
+                            videos: videoCount,
+                            indexedBytes: totalBytes,
+                            topFolders: top
+                        ))
+                    }
+                }
+
+                let planned = planner.plan(rawAssets.map(\.2))
+                let sid = String(UUID().uuidString.prefix(8)).lowercased()
+
+                var built: [IndexedAsset] = []
+                built.reserveCapacity(planned.count)
+                for item in planned {
+                    let (asset, allRes, _) = rawAssets[item.i]
+                    built.append(IndexedAsset(
+                        localIdentifier: asset.localIdentifier,
+                        asset: asset,
+                        resources: allRes,
+                        manifestItem: item
+                    ))
+                }
+
+                let manifest = Manifest(sid: sid, device: deviceName, items: planned)
+                let json = (try? JSONEncoder().encode(manifest)) ?? Data("{}".utf8)
+                let summary = LibrarySummary(
+                    photoCount: photoCount,
+                    videoCount: videoCount,
+                    totalFiles: totalFiles,
+                    totalBytes: totalBytes,
+                    sessionID: sid
+                )
+
+                self.lock.lock()
+                self.indexedAssets = built
+                self.cachedManifestData = json
+                self.cachedSummary = summary
+                self.verifiedItemIndices.removeAll()
+                self.lock.unlock()
+
                 continuation.resume(returning: summary)
             }
         }
-    }
-
-    private func rebuildIndexSync(deviceName: String) -> LibrarySummary {
-        let opts = PHFetchOptions()
-        opts.sortDescriptors = [
-            NSSortDescriptor(key: "creationDate", ascending: true)
-        ]
-        opts.includeAssetSourceTypes = [.typeUserLibrary, .typeiTunesSynced, .typeCloudShared]
-        let fetch = PHAsset.fetchAssets(with: opts)
-
-        var rawAssets: [(PHAsset, [PHAssetResource], AssetInput)] = []
-        rawAssets.reserveCapacity(fetch.count)
-
-        var photoCount = 0
-        var videoCount = 0
-        var totalBytes: Int64 = 0
-        var totalFiles = 0
-
-        fetch.enumerateObjects { asset, _, _ in
-            guard asset.mediaType == .image || asset.mediaType == .video else { return }
-            let allResources = PHAssetResource.assetResources(for: asset)
-            var selected: [(Int, PHAssetResource, ResourceKind, Int64)] = []
-
-            for (rIdx, res) in allResources.enumerated() {
-                guard let kind = Self.mapResourceKind(res.type) else { continue }
-                let rawSize = res.value(forKey: "fileSize")
-                let size: Int64
-                if let num = rawSize as? NSNumber {
-                    size = num.int64Value
-                } else if let intVal = rawSize as? Int {
-                    size = Int64(intVal)
-                } else {
-                    size = -1
-                }
-                selected.append((rIdx, res, kind, size))
-            }
-            guard !selected.isEmpty else { return }
-
-            let inputs: [ResourceInput] = selected.map { item in
-                ResourceInput(
-                    index: item.0,
-                    kind: item.2,
-                    originalFilename: item.1.originalFilename,
-                    size: item.3
-                )
-            }
-            let isVid = (asset.mediaType == .video)
-            if isVid { videoCount += 1 } else { photoCount += 1 }
-            totalFiles += inputs.count
-            for s in selected where s.3 > 0 { totalBytes += s.3 }
-
-            rawAssets.append((
-                asset,
-                allResources,
-                AssetInput(creationDate: asset.creationDate, isVideo: isVid, resources: inputs)
-            ))
-        }
-
-        let planner = FilePlanner(timeZone: .current)
-        let planned = planner.plan(rawAssets.map { $0.2 })
-        let sid = String(UUID().uuidString.prefix(8)).lowercased()
-
-        var built: [IndexedAsset] = []
-        built.reserveCapacity(planned.count)
-        for item in planned {
-            let (asset, allRes, _) = rawAssets[item.i]
-            built.append(IndexedAsset(
-                localIdentifier: asset.localIdentifier,
-                asset: asset,
-                resources: allRes,
-                manifestItem: item
-            ))
-        }
-
-        let manifest = Manifest(sid: sid, device: deviceName, items: planned)
-        let json = (try? JSONEncoder().encode(manifest)) ?? Data("{}".utf8)
-        let summary = LibrarySummary(
-            photoCount: photoCount,
-            videoCount: videoCount,
-            totalFiles: totalFiles,
-            totalBytes: totalBytes,
-            sessionID: sid
-        )
-
-        self.lock.withLock {
-            self.indexedAssets = built
-            self.cachedManifestData = json
-            self.cachedSummary = summary
-            self.verifiedItemIndices.removeAll()
-        }
-
-        return summary
     }
 
     public func currentManifestJSON() -> Data {
@@ -219,19 +254,19 @@ public final class PhotoVault: NSObject, PHPhotoLibraryChangeObserver, @unchecke
     /// Deletes ONLY the items that the laptop explicitly verified on disk.
     /// iOS moves deleted assets into "Recently Deleted" for 30 days as a safety net.
     public func deleteVerifiedItems() async throws -> Int {
-        let toDelete: [PHAsset] = lock.withLock {
-            indexedAssets
+        let toDelete: [PHAsset] = {
+            lock.lock()
+            defer { lock.unlock() }
+            return indexedAssets
                 .filter { verifiedItemIndices.contains($0.manifestItem.i) }
                 .map(\.asset)
-        }
+        }()
         guard !toDelete.isEmpty else { return 0 }
 
         try await PHPhotoLibrary.shared().performChanges {
             PHAssetChangeRequest.deleteAssets(toDelete as NSFastEnumeration)
         }
-        lock.withLock {
-            verifiedItemIndices.removeAll()
-        }
+        clearVerified()
         return toDelete.count
     }
 
@@ -244,7 +279,7 @@ public final class PhotoVault: NSObject, PHPhotoLibraryChangeObserver, @unchecke
         }()
         guard let asset = assetOpt else { return nil }
 
-        return await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
             let opts = PHImageRequestOptions()
             opts.deliveryMode = .opportunistic
             opts.isSynchronous = false

@@ -376,3 +376,47 @@ final class DERCertificateTests: XCTestCase {
         XCTAssertEqual(c4, 0, verifyOut)
     }
 }
+
+final class ControlConfigTests: XCTestCase {
+    func testKillSwitchAndForceUpdateAndOptionalBanner() throws {
+        var cfg = AppControlConfig(
+            status: .active,
+            minSupportedVersion: "1.0.0",
+            latestVersion: "1.2.0",
+            forceUpdate: false,
+            downloadURL: "https://neurodevlabs.cloud/beam/",
+            bannerMessage: "Beam 1.2 is out with ProRes optimizations."
+        )
+
+        // Optional update + banner when installed 1.0.0 >= minSupportedVersion 1.0.0
+        XCTAssertEqual(
+            AppControlEvaluator.evaluate(config: cfg, installedVersion: "1.0.0"),
+            .allowed(updateAvailable: true, banner: "Beam 1.2 is out with ProRes optimizations.", downloadURL: "https://neurodevlabs.cloud/beam/", latestVersion: "1.2.0")
+        )
+
+        // Force update when minSupportedVersion is raised
+        cfg.minSupportedVersion = "1.1.0"
+        if case .blockedForceUpdate(let cur, let req, let latest, _, _) = AppControlEvaluator.evaluate(config: cfg, installedVersion: "1.0.0") {
+            XCTAssertEqual(cur, "1.0.0")
+            XCTAssertEqual(req, "1.1.0")
+            XCTAssertEqual(latest, "1.2.0")
+        } else {
+            XCTFail("Expected blockedForceUpdate")
+        }
+
+        // Instant kill switch when status == .deactivated
+        cfg.status = .deactivated
+        cfg.deactivationTitle = "Session Revoked by ND Labs"
+        cfg.deactivationMessage = "Please update at neurodevlabs.cloud/beam."
+        XCTAssertEqual(
+            AppControlEvaluator.evaluate(config: cfg, installedVersion: "2.0.0"),
+            .blockedDeactivated(title: "Session Revoked by ND Labs", message: "Please update at neurodevlabs.cloud/beam.", actionURL: "https://neurodevlabs.cloud/beam/")
+        )
+
+        // JSON round-trip
+        let encoded = try JSONEncoder().encode(cfg)
+        let decoded = try JSONDecoder().decode(AppControlConfig.self, from: encoded)
+        XCTAssertEqual(decoded, cfg)
+    }
+}
+

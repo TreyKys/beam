@@ -3,614 +3,745 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Beam — Offline iPhone → PC Bulk Transfer</title>
-  <meta name="description" content="Move 80+ GB of original iPhone photos and videos directly to your Windows PC folder over Wi‑Fi or Personal Hotspot — 100% offline, resumable, zero compression." />
+  <title>Beam Receiver — Product of ND Labs</title>
+  <meta name="description" content="Beam Receiver — 100% offline iPhone-to-Windows original photo and video transfer engine. Product of ND Labs." />
   <style>
+    /* ============================================================
+       Beam — Carbon & Neon Green (Stitch Design System, 100% Offline)
+       Product of ND Labs (neurodevlabs.cloud)
+       ============================================================ */
     :root {
-      --bg-0: hsl(224, 24%, 6%);
-      --bg-1: hsl(223, 21%, 10%);
-      --bg-2: hsl(222, 18%, 13.5%);
-      --bg-elev: hsl(222, 18%, 17%);
-      --line: hsla(220, 20%, 88%, 0.09);
-      --line-strong: hsla(220, 20%, 88%, 0.17);
-      --text-0: hsl(210, 25%, 97%);
-      --text-1: hsla(214, 18%, 84%, 0.78);
-      --text-2: hsla(214, 14%, 72%, 0.52);
-      --amber: hsl(39, 96%, 58%);
-      --amber-soft: hsla(39, 96%, 58%, 0.14);
-      --mint: hsl(154, 70%, 50%);
-      --mint-soft: hsla(154, 70%, 50%, 0.14);
-      --coral: hsl(4, 84%, 63%);
-      --radius-lg: 16px;
-      --radius-md: 11px;
-      --radius-sm: 8px;
-      --font-sans: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-      --font-mono: "Cascadia Mono", "Consolas", ui-monospace, SFMono-Regular, monospace;
+      --surface: #0B0B0D;
+      --surface-lowest: #141417;
+      --surface-low: #18181C;
+      --surface-container: #202026;
+      --surface-high: #27272E;
+      --surface-highest: #32323B;
+      --outline-variant: #2E2E36;
+      --outline: #71717A;
+      --on-surface: #FFFFFF;
+      --on-surface-variant: #A1A1AA;
+      --primary: #39FF14;
+      --primary-hover: #22C55E;
+      --on-primary: #09090B;
+      --success-container: #132A13;
+      --warning-container: #27272A;
+      --error: #F87171;
+      --error-container: #3B1212;
+
+      --radius-sm: 4px;
+      --radius: 6px;
+      --radius-md: 8px;
+      --radius-full: 9999px;
+
+      --font-head: "Plus Jakarta Sans", "Segoe UI Variable Display", "Segoe UI", -apple-system, system-ui, sans-serif;
+      --font-body: "DM Sans", "Segoe UI", -apple-system, system-ui, sans-serif;
+      --font-mono: "IBM Plex Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
     html, body {
-      background: radial-gradient(1100px 540px at 15% -10%, hsla(39, 95%, 56%, 0.07), transparent 60%),
-                  var(--bg-0);
-      color: var(--text-0);
-      font-family: var(--font-sans);
-      font-size: 15px;
-      line-height: 1.5;
+      background: var(--surface);
+      color: var(--on-surface);
+      font-family: var(--font-body);
+      font-size: 14px;
+      line-height: 1.45;
       min-height: 100vh;
       -webkit-font-smoothing: antialiased;
     }
 
-    .shell {
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 28px 24px 64px;
-    }
+    .tabular { font-variant-numeric: tabular-nums; }
 
-    /* Top Header */
+    /* Top Status Bar */
     header.topbar {
+      background: var(--surface-lowest);
+      border-bottom: 1px solid var(--outline-variant);
+    }
+    .topbar-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 12px 24px;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      padding-bottom: 22px;
-      border-bottom: 1px solid var(--line);
-      flex-wrap: wrap;
+      gap: 12px;
     }
-
-    .brand {
+    .brand-cluster {
       display: flex;
       align-items: center;
-      gap: 13px;
+      gap: 12px;
     }
-
-    .brand-mark {
-      width: 42px;
-      height: 42px;
-      border-radius: 11px;
-      background: var(--amber-soft);
-      border: 1px solid hsla(39, 96%, 58%, 0.3);
+    .bolt-box {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-md);
+      background: var(--primary);
+      color: var(--on-primary);
       display: grid;
       place-items: center;
-      color: var(--amber);
       flex-shrink: 0;
     }
-
-    .brand h1 {
-      font-size: 20px;
+    .brand-title {
+      font-family: var(--font-head);
+      font-size: 18px;
       font-weight: 700;
-      letter-spacing: -0.02em;
-      line-height: 1.15;
+      letter-spacing: -0.015em;
+    }
+    .nd-pill {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      padding: 2px 7px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-high);
+      color: var(--primary);
+      border: 1px solid var(--outline-variant);
+      text-decoration: none;
+    }
+    .origin-url {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--on-surface-variant);
     }
 
-    .brand p {
-      font-size: 12.5px;
-      color: var(--text-2);
-    }
-
-    .status-cluster {
+    .status-pills {
       display: flex;
-      align-items: center;
-      gap: 10px;
       flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
     }
-
-    .badge {
+    .pill-badge {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      font-size: 12px;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-full);
+      font-size: 11px;
       font-weight: 600;
-      padding: 6px 12px;
-      border-radius: 999px;
-      background: var(--bg-1);
-      border: 1px solid var(--line);
-      color: var(--text-1);
+      background: var(--surface-high);
+      color: var(--on-surface-variant);
     }
-
-    .badge .dot {
+    .pill-badge.live {
+      background: var(--success-container);
+      color: var(--primary);
+    }
+    .pill-badge .dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: var(--text-2);
+      background: currentColor;
     }
 
-    .badge.live {
-      color: var(--mint);
-      border-color: hsla(154, 70%, 50%, 0.28);
-      background: var(--mint-soft);
-    }
-
-    .badge.live .dot { background: var(--mint); }
-
-    /* PIN / Connect Strip */
-    .connect-panel {
-      margin-top: 22px;
-      background: var(--bg-1);
-      border: 1px solid var(--line);
-      border-radius: var(--radius-lg);
-      padding: 20px 22px;
-      display: none;
-    }
-
-    .connect-panel.visible { display: block; }
-
-    .connect-row {
+    /* Main Container */
+    main.container {
+      max-width: 1200px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 24px;
       display: flex;
-      gap: 10px;
-      margin-top: 12px;
+      flex-direction: column;
+      gap: 24px;
+      flex: 1;
+    }
+
+    /* ND Labs Remote Lockout / Update Banner */
+    .nd-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      background: var(--surface-lowest);
+      border: 1px solid var(--primary);
+    }
+    .nd-banner.visible { display: flex; flex-wrap: wrap; }
+    .nd-banner.locked {
+      border-color: var(--error);
+      background: var(--error-container);
+    }
+
+    /* Conditional PIN Gate */
+    .pin-gate {
+      display: none;
+      background: var(--warning-container);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      gap: 12px;
+      align-items: flex-end;
       flex-wrap: wrap;
     }
-
-    input.text-input {
-      background: var(--bg-0);
-      border: 1px solid var(--line-strong);
-      color: var(--text-0);
-      font-family: var(--font-mono);
-      font-size: 14px;
-      padding: 10px 14px;
-      border-radius: var(--radius-sm);
-      outline: none;
-      min-width: 220px;
-      transition: border-color 0.15s ease;
+    .pin-gate.visible { display: flex; }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
-
-    input.text-input:focus { border-color: var(--amber); }
-
-    /* Main Transfer Deck */
-    .deck {
-      margin-top: 22px;
-      display: grid;
-      grid-template-columns: 1.35fr 1fr;
-      gap: 18px;
-    }
-
-    @media (max-width: 880px) {
-      .deck { grid-template-columns: 1fr; }
-    }
-
-    .panel {
-      background: var(--bg-1);
-      border: 1px solid var(--line);
-      border-radius: var(--radius-lg);
-      padding: 22px 24px;
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
-    }
-
-    .eyebrow {
+    .field label {
       font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--text-2);
+      font-weight: 600;
+      color: var(--on-surface);
     }
-
-    .headline {
-      margin-top: 6px;
-      font-size: 24px;
-      font-weight: 700;
-      letter-spacing: -0.025em;
-      line-height: 1.2;
+    .field input {
+      background: var(--surface-lowest);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius);
+      color: var(--on-surface);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      padding: 8px 12px;
+      outline: none;
     }
-
-    .subcopy {
-      margin-top: 8px;
-      color: var(--text-1);
-      font-size: 14px;
-    }
+    .field input:focus { border-color: var(--primary); }
 
     /* Buttons */
-    .actions {
-      margin-top: 18px;
-      display: flex;
-      gap: 11px;
-      flex-wrap: wrap;
+    button.btn, a.btn {
+      appearance: none;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
       align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: var(--font-body);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 11px 16px;
+      border-radius: var(--radius);
+      border: 1px solid transparent;
+      transition: background 100ms ease-out, border-color 100ms ease-out, opacity 100ms ease-out;
+    }
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-secondary {
+      background: var(--surface-lowest);
+      color: var(--on-surface);
+      border-color: var(--outline-variant);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-low); }
+    .btn-subtle {
+      background: var(--surface-low);
+      color: var(--on-surface);
+      border-color: var(--outline-variant);
+      padding: 6px 11px;
+      font-size: 11.5px;
     }
 
-    button.btn {
-      appearance: none;
-      border: 1px solid transparent;
-      cursor: pointer;
-      font-family: var(--font-sans);
-      font-size: 14px;
-      font-weight: 650;
-      padding: 11px 18px;
+    /* Primary Transfer Action Card */
+    .card-elevated {
+      background: var(--surface-lowest);
+      border: 1px solid var(--outline-variant);
       border-radius: var(--radius-md);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .hero-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .kicker {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--primary);
+    }
+    h1.library-headline {
+      font-family: var(--font-head);
+      font-size: clamp(22px, 3vw, 34px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.18;
+      margin-top: 4px;
+    }
+    .subcopy {
+      color: var(--on-surface-variant);
+      font-size: 14px;
+      margin-top: 4px;
+    }
+    .subcopy code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--on-surface);
+    }
+    .cta-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Cleanup Sync Row */
+    .sync-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--outline-variant);
+    }
+    .checkbox-label {
       display: inline-flex;
       align-items: center;
       gap: 9px;
-      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      cursor: pointer;
+      user-select: none;
     }
-
-    button.btn:active { transform: translateY(1px); }
-    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
-    button.btn-primary {
-      background: var(--amber);
-      color: #0b0d12;
+    .checkbox-label input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--primary);
     }
-    button.btn-primary:hover:not(:disabled) { filter: brightness(1.06); }
-
-    button.btn-secondary {
-      background: var(--bg-2);
-      color: var(--text-0);
-      border-color: var(--line-strong);
-    }
-    button.btn-secondary:hover:not(:disabled) { background: var(--bg-elev); }
-
-    button.btn-danger {
-      background: hsla(4, 84%, 63%, 0.14);
-      color: var(--coral);
-      border-color: hsla(4, 84%, 63%, 0.35);
-    }
-
-    /* Upgrade / HTTPS Helper Banner */
-    .https-callout {
-      margin-top: 16px;
-      padding: 14px 16px;
-      border-radius: var(--radius-md);
-      background: var(--bg-2);
-      border: 1px solid var(--line-strong);
-      font-size: 13px;
-      color: var(--text-1);
-      display: none;
-    }
-
-    .https-callout.visible { display: block; }
-    .https-callout strong { color: var(--text-0); }
-    .https-callout code {
-      font-family: var(--font-mono);
-      background: rgba(0, 0, 0, 0.35);
-      padding: 2px 6px;
-      border-radius: 5px;
-      color: var(--amber);
-    }
-
-    /* Telemetry Panel */
-    .stats-grid {
-      margin-top: 14px;
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
-    }
-
-    .stat-box {
-      background: var(--bg-0);
-      border: 1px solid var(--line);
-      border-radius: var(--radius-md);
-      padding: 12px 14px;
-    }
-
-    .stat-label {
-      font-size: 11px;
+    .https-link {
+      background: none;
+      border: 0;
+      color: var(--primary);
+      font-family: var(--font-body);
+      font-size: 12px;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--text-2);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
+    .https-link:hover { text-decoration: underline; }
 
-    .stat-value {
-      margin-top: 3px;
-      font-family: var(--font-mono);
-      font-size: 18px;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      color: var(--text-0);
-    }
-
-    .stat-value.mint { color: var(--mint); }
-    .stat-value.amber { color: var(--amber); }
-
-    /* Progress Bar */
-    .progress-wrap {
-      margin-top: 16px;
-    }
-
-    .progress-meta {
-      display: flex;
-      justify-content: space-between;
+    .https-callout {
+      display: none;
+      padding: 12px 14px;
+      border-radius: var(--radius);
+      background: var(--surface-low);
+      border: 1px solid var(--outline-variant);
+      color: var(--on-surface-variant);
       font-size: 12.5px;
-      color: var(--text-1);
-      font-family: var(--font-mono);
-      margin-bottom: 7px;
     }
+    .https-callout.visible { display: block; }
+    .https-callout strong { color: var(--on-surface); }
+    .https-callout code { font-family: var(--font-mono); color: var(--primary); }
 
+    /* Master Progress Box */
+    .progress-card {
+      background: var(--surface-low);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .progress-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
     .progress-track {
       width: 100%;
-      height: 10px;
-      background: var(--bg-0);
-      border: 1px solid var(--line);
-      border-radius: 999px;
+      height: 12px;
+      background: var(--surface-highest);
+      border-radius: var(--radius-sm);
       overflow: hidden;
     }
-
     .progress-fill {
       height: 100%;
       width: 0%;
-      background: var(--amber);
-      transition: width 0.2s ease;
+      background: var(--primary);
+      border-radius: var(--radius-sm);
+      transition: width 150ms ease-out;
     }
 
-    .progress-fill.done { background: var(--mint); }
-
-    .log-line {
-      margin-top: 10px;
+    /* 4 Stat Cards */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 820px) {
+      .stats-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .stat-card {
+      background: var(--surface-low);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .stat-card .lbl {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--on-surface-variant);
+    }
+    .stat-card .val {
       font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--text-2);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--on-surface);
+    }
+    .stat-card .val.neon { color: var(--primary); }
+
+    /* Filter Tabs & Month Cards */
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .segmented {
+      display: inline-flex;
+      padding: 4px;
+      gap: 4px;
+      border-radius: var(--radius);
+      background: var(--surface-container);
+      border: 1px solid var(--outline-variant);
+    }
+    .segmented button {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--on-surface-variant);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+    }
+    .segmented button.active {
+      background: var(--surface-lowest);
+      color: var(--on-surface);
+      border-color: var(--outline-variant);
     }
 
-    /* Filter & Month Browser */
-    .browser-section {
-      margin-top: 24px;
-      background: var(--bg-1);
-      border: 1px solid var(--line);
-      border-radius: var(--radius-lg);
-      padding: 20px 24px;
+    .month-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 12px;
     }
-
-    .browser-toolbar {
+    .month-card {
+      background: var(--surface-lowest);
+      border: 1px solid var(--outline-variant);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      flex-wrap: wrap;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--line);
-    }
-
-    .filter-pills {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    button.pill {
-      appearance: none;
-      background: var(--bg-0);
-      border: 1px solid var(--line);
-      color: var(--text-1);
-      font-size: 12.5px;
-      font-weight: 600;
-      padding: 6px 12px;
-      border-radius: 999px;
       cursor: pointer;
+      transition: border-color 100ms ease-out;
     }
-
-    button.pill.active {
-      background: var(--amber-soft);
-      border-color: hsla(39, 96%, 58%, 0.4);
-      color: var(--amber);
+    .month-card.selected { border-color: var(--primary); }
+    .month-name {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--on-surface);
     }
-
-    .folder-list {
-      margin-top: 14px;
+    .month-meta {
+      font-size: 12px;
+      color: var(--on-surface-variant);
+      margin-top: 2px;
+    }
+    .check-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 1.5px solid var(--outline);
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
-      gap: 10px;
+      place-items: center;
+      flex-shrink: 0;
+      color: var(--on-primary);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .month-card.selected .check-dot {
+      background: var(--primary);
+      border-color: var(--primary);
     }
 
-    .folder-card {
-      background: var(--bg-0);
-      border: 1px solid var(--line);
+    /* Offline Thumbnail Strip */
+    .thumb-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 12px;
+    }
+    .thumb-card {
+      position: relative;
       border-radius: var(--radius-md);
-      padding: 12px 14px;
+      overflow: hidden;
+      border: 1px solid var(--outline-variant);
+      background: var(--surface-lowest);
+    }
+    .thumb-card img {
+      width: 100%;
+      height: 148px;
+      object-fit: cover;
+      display: block;
+      background: var(--surface-low);
+    }
+    .video-chip {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      padding: 2px 7px;
+      border-radius: var(--radius-sm);
+      background: #FFFFFF;
+      color: #09090B;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .thumb-caption {
+      padding: 8px 10px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-
-    .folder-card:hover { border-color: var(--line-strong); background: var(--bg-2); }
-    .folder-card.checked { border-color: hsla(39, 96%, 58%, 0.45); }
-
-    .folder-title {
-      font-size: 13.5px;
-      font-weight: 650;
-      color: var(--text-0);
-    }
-
-    .folder-sub {
-      font-size: 12px;
-      font-family: var(--font-mono);
-      color: var(--text-2);
-    }
-
-    /* Sample Thumbnails Strip */
-    .thumb-grid {
-      margin-top: 16px;
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
       gap: 8px;
-    }
-
-    .thumb-tile {
-      position: relative;
-      aspect-ratio: 1 / 1;
-      border-radius: 8px;
-      overflow: hidden;
-      background: var(--bg-0);
-      border: 1px solid var(--line);
-    }
-
-    .thumb-tile img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    .thumb-tag {
-      position: absolute;
-      right: 5px;
-      bottom: 5px;
       font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 700;
-      padding: 1px 5px;
-      border-radius: 4px;
-      background: rgba(0, 0, 0, 0.72);
-      color: #fff;
+      font-size: 11px;
     }
+    .thumb-caption .name {
+      color: var(--on-surface);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .thumb-caption .sz {
+      color: var(--on-surface-variant);
+      flex-shrink: 0;
+    }
+
+    /* Footer */
+    footer.nd-footer {
+      border-top: 1px solid var(--outline-variant);
+      background: var(--surface-lowest);
+      margin-top: auto;
+    }
+    .nd-footer-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--on-surface-variant);
+    }
+    .nd-footer-inner a {
+      color: var(--primary);
+      text-decoration: none;
+      font-family: var(--font-mono);
+    }
+    .nd-footer-inner a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
-  <div class="shell">
+  <div style="min-height:100vh;display:flex;flex-direction:column">
+    <!-- Top Status Bar -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-          </svg>
+      <div class="topbar-inner">
+        <div class="brand-cluster">
+          <div class="bolt-box" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+          </div>
+          <span class="brand-title">Beam Receiver</span>
+          <a class="nd-pill" href="https://neurodevlabs.cloud/beam/" target="_blank" rel="noopener">PRODUCT OF ND LABS</a>
+          <span id="originReadout" class="origin-url"></span>
         </div>
-        <div>
-          <h1>Beam</h1>
-          <p>Zero-Internet iPhone → Windows PC Bulk Transfer</p>
-        </div>
-      </div>
 
-      <div class="status-cluster">
-        <div id="connBadge" class="badge">
-          <span class="dot"></span>
-          <span id="connText">Connecting to iPhone…</span>
-        </div>
-        <div class="badge">
-          <span id="modeTag">100% Local Radio · 0 KB Internet</span>
+        <div class="status-pills">
+          <span id="connBadge" class="pill-badge">
+            <span class="dot"></span>
+            <span id="connText">Connecting to iPhone…</span>
+          </span>
+          <span class="pill-badge">100% Local Radio · 0 KB Internet</span>
+          <button id="togglePinBtn" type="button" class="btn btn-subtle">PIN / Host</button>
         </div>
       </div>
     </header>
 
-    <!-- PIN / Remote Host Input (only shown if PIN missing/wrong or opened standalone) -->
-    <section id="connectPanel" class="connect-panel" aria-label="Phone Connection">
-      <div class="eyebrow">Connect to iPhone</div>
-      <p class="subcopy" id="connectPrompt">Enter the iPhone address and 4-digit PIN shown on your iPhone screen.</p>
-      <div class="connect-row">
-        <input id="hostInput" class="text-input" type="text" placeholder="http://192.168.1.23:8080" />
-        <input id="pinInput" class="text-input" type="text" maxlength="8" placeholder="4-digit PIN" style="min-width:140px;max-width:160px" />
-        <button id="connectBtn" class="btn btn-primary" type="button">Connect</button>
+    <main class="container">
+      <!-- ND Labs Remote Update / Kill-Switch Banner -->
+      <div id="ndControlBanner" class="nd-banner" role="status">
+        <div>
+          <strong id="ndBannerTitle" style="font-family:var(--font-head);font-size:14px"></strong>
+          <div id="ndBannerBody" style="font-size:12.5px;color:var(--on-surface-variant);margin-top:2px"></div>
+        </div>
+        <a id="ndBannerCta" href="https://neurodevlabs.cloud/beam/" target="_blank" rel="noopener" class="btn btn-primary" style="padding:7px 13px;font-size:12.5px">
+          Open ND Labs Portal
+        </a>
       </div>
-    </section>
 
-    <main class="deck">
-      <!-- Left: Primary Action -->
-      <section class="panel" aria-labelledby="transferHeadline">
-        <div class="eyebrow" id="deviceEyebrow">iPhone Library</div>
-        <h2 class="headline" id="transferHeadline">Loading photo &amp; video manifest…</h2>
-        <p class="subcopy" id="transferSub">
-          Original HEIC, ProRAW, Live Photos &amp; 4K 60fps MOV — organized automatically into <strong>Year / Month</strong> folders on your PC.
-        </p>
+      <!-- Conditional PIN / Manual Host Gate -->
+      <section id="connectPanel" class="pin-gate" aria-label="iPhone Pairing">
+        <div class="field" style="flex:1;min-width:230px">
+          <label for="hostInput">iPhone Local URL</label>
+          <input id="hostInput" type="text" placeholder="http://<iphone-local-ip>:8080" />
+        </div>
+        <div class="field" style="width:140px">
+          <label for="pinInput">4-Digit PIN</label>
+          <input id="pinInput" type="text" maxlength="8" placeholder="PIN on iPhone" class="tabular" />
+        </div>
+        <button id="connectBtn" type="button" class="btn btn-primary">Connect</button>
+      </section>
 
-        <div class="actions">
-          <button id="btnPickFolder" class="btn btn-primary" type="button" disabled>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-            <span id="btnPickLabel">Pick PC Folder &amp; Start Beam</span>
-          </button>
+      <!-- Primary Transfer Action Panel -->
+      <section class="card-elevated" aria-labelledby="transferHeadline">
+        <div class="hero-row">
+          <div>
+            <div id="deviceEyebrow" class="kicker">Awaiting Local iPhone Handshake</div>
+            <h1 id="transferHeadline" class="library-headline tabular">Waiting for iPhone photo &amp; video index…</h1>
+            <p class="subcopy">
+              Streams unmodified originals into <code>YYYY/MM Month/</code> folders via 4 parallel HTTP connections and atomic <code>.crswap</code> disk writes.
+            </p>
+          </div>
 
-          <button id="btnStreamZip" class="btn btn-secondary" type="button" disabled>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-            <span>Download as Streaming .ZIP</span>
-          </button>
+          <div class="cta-group">
+            <button id="btnPickFolder" type="button" class="btn btn-primary" disabled>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+              <span id="btnPickLabel">Pick PC Folder &amp; Start Beam</span>
+            </button>
 
-          <button id="btnStop" class="btn btn-danger" type="button" style="display:none">
-            Pause Transfer
-          </button>
+            <button id="btnStreamZip" type="button" class="btn btn-secondary" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Download as Streaming .ZIP</span>
+            </button>
+
+            <button id="btnStop" type="button" class="btn btn-secondary" style="display:none">
+              Pause Transfer
+            </button>
+          </div>
         </div>
 
-        <label id="cleanupOptLabel" style="margin-top:14px;display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border-radius:var(--radius-md);background:var(--bg-0);border:1px solid var(--line);cursor:pointer;user-select:none">
-          <input id="chkCleanupMode" type="checkbox" style="margin-top:3px;width:16px;height:16px;accent-color:hsl(154,70%,50%);flex-shrink:0" />
-          <span style="font-size:13px;color:var(--text-1);line-height:1.4">
-            <strong style="color:var(--text-0)">Offer Verified Space Cleanup on iPhone after transfer</strong><br />
-            <span id="cleanupOptHint" style="font-size:12px;color:var(--text-2)">Unchecked (Copy Only): Beam leaves every photo &amp; video untouched on your iPhone.</span>
-          </span>
-        </label>
+        <!-- Two-Way Synced Space Cleanup Toggle + HTTPS Mode Indicator -->
+        <div class="sync-bar">
+          <label class="checkbox-label">
+            <input id="chkCleanupMode" type="checkbox" />
+            <span>Offer Verified Space Cleanup on iPhone after transfer</span>
+            <span id="cleanupModeBadge" class="pill-badge">Copy Only Active</span>
+          </label>
+
+          <button id="httpsStatusBtn" type="button" class="https-link"></button>
+        </div>
 
         <div id="httpsCallout" class="https-callout"></div>
 
-        <div class="progress-wrap">
-          <div class="progress-meta">
-            <span id="progCount">0 / 0 files</span>
-            <span id="progPct">0.0%</span>
+        <!-- Master Progress Bar -->
+        <div class="progress-card">
+          <div class="progress-row">
+            <span id="logLine">Idle — connect to your iPhone and pick a destination folder on your PC.</span>
+            <span id="progSummary" class="tabular" style="color:var(--primary)">0 / 0 files · 0.0%</span>
           </div>
           <div class="progress-track">
             <div id="progFill" class="progress-fill"></div>
           </div>
-          <div id="logLine" class="log-line">Idle — choose a destination folder on your Windows laptop (e.g. D:\iPhone Backup).</div>
+        </div>
+
+        <!-- 4 Live Stat Cards (100% Real Runtime Metrics) -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="lbl">Throughput</span>
+            <span id="statSpeed" class="val tabular">0.0 MB/s</span>
+          </div>
+          <div class="stat-card">
+            <span class="lbl">ETA</span>
+            <span id="statEta" class="val tabular">—</span>
+          </div>
+          <div class="stat-card">
+            <span class="lbl">Written to Disk</span>
+            <span id="statBytes" class="val tabular">0 B</span>
+          </div>
+          <div class="stat-card">
+            <span class="lbl">Skipped (Resumed)</span>
+            <span id="statSkipped" class="val neon tabular">0 files</span>
+          </div>
         </div>
       </section>
 
-      <!-- Right: Live Throughput & Resume Telemetry -->
-      <section class="panel" aria-label="Transfer Telemetry">
-        <div class="eyebrow">Engine Telemetry · 4× Parallel Streams</div>
-        <div class="stats-grid">
-          <div class="stat-box">
-            <div class="stat-label">Throughput</div>
-            <div id="statSpeed" class="stat-value mint">0.0 MB/s</div>
+      <!-- Library Filter & Month Selector (Populated Strictly from Live iPhone Manifest) -->
+      <section style="display:flex;flex-direction:column;gap:14px">
+        <div class="toolbar-row">
+          <div class="segmented" role="tablist" aria-label="Media type filter">
+            <button id="filterAll" type="button" class="active" data-filter="all">All Originals</button>
+            <button id="filterVideos" type="button" data-filter="v">Videos Only</button>
+            <button id="filterPhotos" type="button" data-filter="p">Photos Only</button>
           </div>
-          <div class="stat-box">
-            <div class="stat-label">ETA</div>
-            <div id="statEta" class="stat-value">—</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Written to Disk</div>
-            <div id="statBytes" class="stat-value amber">0 B</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Skipped (Resumed)</div>
-            <div id="statSkipped" class="stat-value">0 files</div>
+
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+            <span id="selectionSummary" class="tabular" style="font-family:var(--font-mono);font-size:12.5px;color:var(--on-surface-variant)">No library loaded yet</span>
+            <button id="toggleAllFoldersBtn" type="button" class="btn btn-subtle">Deselect All Months</button>
           </div>
         </div>
 
-        <p class="subcopy" style="margin-top:14px;font-size:12.8px">
-          <strong>Crash-proof resume:</strong> if Wi‑Fi drops or your laptop sleeps at 52 GB, pick the same folder again — Beam checks every file's exact byte size in milliseconds and resumes right where it stopped.
-        </p>
+        <div id="folderList" class="month-grid"></div>
+      </section>
+
+      <!-- Offline Recent Preview Strip (Served Live from iPhone PhotoVault) -->
+      <section id="previewSection" style="display:none;flex-direction:column;gap:12px">
+        <div class="toolbar-row">
+          <h2 style="font-family:var(--font-head);font-size:17px;font-weight:700">Offline Recent Preview Strip</h2>
+          <span style="font-size:12px;color:var(--on-surface-variant)">Served directly from iPhone PhotoVault</span>
+        </div>
+        <div id="thumbGrid" class="thumb-grid"></div>
       </section>
     </main>
 
-    <!-- Month / Media Selector + Offline Thumbnail Preview -->
-    <section class="browser-section" aria-label="Library Selection">
-      <div class="browser-toolbar">
-        <div class="filter-pills">
-          <button class="pill active" data-filter="all" type="button" id="filterAll">All Originals</button>
-          <button class="pill" data-filter="v" type="button" id="filterVideos">Videos Only</button>
-          <button class="pill" data-filter="p" type="button" id="filterPhotos">Photos Only</button>
-        </div>
-        <div style="display:flex;gap:10px;align-items:center">
-          <span id="selectionSummary" style="font-family:var(--font-mono);font-size:12.5px;color:var(--text-1)">—</span>
-          <button id="toggleAllFoldersBtn" class="pill" type="button">Deselect All Months</button>
-        </div>
+    <footer class="nd-footer">
+      <div class="nd-footer-inner">
+        <span><strong>Beam</strong> — Product of ND Labs (NeuroDev Labs) · <span id="versionFooter" class="tabular"></span></span>
+        <a href="https://neurodevlabs.cloud/beam/" target="_blank" rel="noopener">neurodevlabs.cloud/beam ↗</a>
       </div>
-
-      <div id="folderList" class="folder-list"></div>
-      <div id="thumbGrid" class="thumb-grid"></div>
-    </section>
+    </footer>
   </div>
 
   <script>
     (() => {
       'use strict';
 
+      const CONTROL_URLS = [
+        'https://neurodevlabs.cloud/beam/control.json',
+        'https://raw.githubusercontent.com/TreyKys/beam/main/control.json'
+      ];
+
       const qs = new URLSearchParams(location.search);
       let apiBase = (qs.get('phone') || '').replace(/\/+$/, '');
       let pin = qs.get('pin') || sessionStorage.getItem('beam_pin') || '';
 
-      // If served directly from the iPhone (port 8080 or 8443), use same origin.
       if (!apiBase && (location.protocol === 'http:' || location.protocol === 'https:') && location.host) {
         apiBase = location.origin;
       }
 
       const el = (id) => document.getElementById(id);
+      el('originReadout').textContent = apiBase || location.origin;
+
       const state = {
         ping: null,
         manifest: null,
-        mediaFilter: 'all',       // 'all' | 'v' | 'p'
+        mediaFilter: 'all',
         selectedFolders: new Set(),
         running: false,
+        blocked: false,
         abortCtrl: null
       };
 
@@ -641,8 +772,77 @@
       }
 
       async function beamFetch(url, opts = {}) {
-        // targetAddressSpace: 'local' supports Chrome 142+ Local Network Access when run from HTTPS
         return fetch(url, Object.assign({ targetAddressSpace: 'local' }, opts));
+      }
+
+      // Opportunistically fetch ND Labs control.json if PC has internet and relay to iPhone
+      async function syncNDLabsControlIfOnline() {
+        for (const base of CONTROL_URLS) {
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 3500);
+            const r = await fetch(`${base}?t=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal });
+            clearTimeout(timer);
+            if (!r.ok) continue;
+            const raw = await r.text();
+            const parsed = JSON.parse(raw);
+            if (parsed && String(parsed.product || '').toLowerCase() === 'beam') {
+              await beamFetch(apiUrl('/api/control-sync'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: raw
+              });
+              return;
+            }
+          } catch (_) {
+            // Completely fine when 100% offline on Personal Hotspot
+          }
+        }
+      }
+
+      function renderControlBanner(ping) {
+        const banner = el('ndControlBanner');
+        const title = el('ndBannerTitle');
+        const body = el('ndBannerBody');
+        const cta = el('ndBannerCta');
+
+        if (ping.blocked) {
+          state.blocked = true;
+          banner.className = 'nd-banner visible locked';
+          title.textContent = 'ND Labs Remote Lock Active';
+          body.textContent = ping.blockReason || 'This release has been deactivated by ND Labs.';
+          cta.href = ping.downloadURL || 'https://neurodevlabs.cloud/beam/';
+          cta.textContent = 'Get Latest Build';
+          el('btnPickFolder').disabled = true;
+          el('btnStreamZip').disabled = true;
+          return;
+        }
+
+        state.blocked = false;
+        const verNewer = ping.latestVersion && ping.appVersion && ping.latestVersion !== ping.appVersion;
+        if (verNewer || ping.bannerMessage) {
+          banner.className = 'nd-banner visible';
+          title.textContent = verNewer
+            ? `Beam v${ping.latestVersion} Available from ND Labs`
+            : 'ND Labs Update';
+          body.textContent = ping.bannerMessage || `Installed v${ping.appVersion} — latest release v${ping.latestVersion}.`;
+          cta.href = ping.downloadURL || 'https://neurodevlabs.cloud/beam/';
+          cta.textContent = verNewer ? `Download v${ping.latestVersion}` : 'Learn More';
+        } else {
+          banner.className = 'nd-banner';
+        }
+      }
+
+      function syncCleanupCheckboxUI(enabled) {
+        el('chkCleanupMode').checked = enabled;
+        const badge = el('cleanupModeBadge');
+        if (enabled) {
+          badge.textContent = 'Copy + Free Space Synced';
+          badge.className = 'pill-badge live';
+        } else {
+          badge.textContent = 'Copy Only Active';
+          badge.className = 'pill-badge';
+        }
       }
 
       function configureDirectFolderAvailability() {
@@ -650,37 +850,45 @@
         const callout = el('httpsCallout');
         const btnPick = el('btnPickFolder');
         const btnZip = el('btnStreamZip');
+        const httpsBtn = el('httpsStatusBtn');
+
+        if (state.blocked) {
+          btnPick.disabled = true;
+          btnZip.disabled = true;
+          return;
+        }
 
         btnZip.disabled = !state.manifest;
 
         if (hasFS) {
           btnPick.disabled = !state.manifest;
           el('btnPickLabel').textContent = 'Pick PC Folder & Start Beam';
+          httpsBtn.textContent = `🔒 SAN-HTTPS Direct Folder Mode Active (:${location.port || (state.ping && state.ping.httpsPort) || ''})`;
+          httpsBtn.onclick = null;
           callout.classList.remove('visible');
           return;
         }
 
-        // Plain HTTP on LAN IP: Chrome/Edge hide showDirectoryPicker until opened on Beam's offline HTTPS port (8443)
         if (state.ping && state.ping.tls && location.protocol === 'http:') {
           const secureUrl = `https://${location.hostname}:${state.ping.httpsPort}${location.search}`;
           btnPick.disabled = false;
           el('btnPickLabel').textContent = 'Unlock Direct Folder Mode (Offline HTTPS)';
           btnPick.onclick = () => { location.href = secureUrl; };
+          httpsBtn.textContent = `Switch to Offline SAN-HTTPS (:${state.ping.httpsPort}) →`;
+          httpsBtn.onclick = () => { location.href = secureUrl; };
 
           callout.innerHTML =
-            `<strong>Want direct-to-folder writing + crash resume (no .zip unpacking)?</strong> ` +
-            `Edge &amp; Chrome require local HTTPS before letting a page write directly to a Windows folder. ` +
-            `Click <strong>Unlock Direct Folder Mode</strong> above (<code>${secureUrl}</code>), then click ` +
-            `<strong>Advanced → Continue to ${location.hostname}</strong> once — 100% offline, zero internet. ` +
-            `Or click <strong>Download as Streaming .ZIP</strong> right now with zero prompts.`;
+            `<strong>Direct-to-folder writing + crash resume:</strong> Edge &amp; Chrome require local HTTPS before unlocking direct disk access. ` +
+            `Click <strong>Unlock Direct Folder Mode</strong> above (<code>${secureUrl}</code>) and accept the local certificate once (<em>Advanced → Continue</em>) — 100% offline. ` +
+            `Or click <strong>Download as Streaming .ZIP</strong> right now on HTTP.`;
           callout.classList.add('visible');
         } else {
-          // Firefox / Safari fallback: Streaming ZIP64 works everywhere
           btnPick.disabled = true;
           el('btnPickLabel').textContent = 'Direct Folder Requires Edge or Chrome';
+          httpsBtn.textContent = 'ZIP64 Stream Mode';
           callout.innerHTML =
-            `<strong>Browser note:</strong> Direct folder writing uses Chromium's File System Access API (Microsoft Edge or Google Chrome on Windows). ` +
-            `In this browser, use <strong>Download as Streaming .ZIP</strong> — it streams all originals at full speed without using a single megabyte of temporary storage on your iPhone.`;
+            `<strong>Browser note:</strong> Direct folder writing uses Chromium's File System Access API (Microsoft Edge or Google Chrome). ` +
+            `In this browser, click <strong>Download as Streaming .ZIP</strong> to stream all originals with 0 MB temporary phone storage.`;
           callout.classList.add('visible');
         }
       }
@@ -696,6 +904,7 @@
 
       function updateSelectionReadout() {
         const items = selectedItems();
+        const months = new Set(items.map((x) => x.f)).size;
         let files = 0, bytes = 0;
         for (const it of items) {
           for (const f of it.files) {
@@ -703,9 +912,9 @@
             if (f.s > 0) bytes += f.s;
           }
         }
-        el('selectionSummary').textContent = `${items.length.toLocaleString()} items · ${files.toLocaleString()} files · ${fmtBytes(bytes)}`;
+        el('selectionSummary').textContent = `Selected: ${months.toLocaleString()} month(s) · ${files.toLocaleString()} files · ${fmtBytes(bytes)}`;
         if (!state.running) {
-          el('progCount').textContent = `0 / ${files.toLocaleString()} files`;
+          el('progSummary').textContent = `0 / ${files.toLocaleString()} files · 0.0%`;
         }
       }
 
@@ -726,15 +935,15 @@
         for (const [folder, info] of sortedFolders) {
           const checked = state.selectedFolders.has(folder);
           const card = document.createElement('div');
-          card.className = 'folder-card' + (checked ? ' checked' : '');
+          card.className = 'month-card' + (checked ? ' selected' : '');
           card.innerHTML = `
             <div>
-              <div class="folder-title">${folder}</div>
-              <div class="folder-sub">${info.count.toLocaleString()} items · ${fmtBytes(info.bytes)}</div>
+              <div class="month-name">${folder}</div>
+              <div class="month-meta tabular">${info.count.toLocaleString()} items · ${fmtBytes(info.bytes)}</div>
             </div>
-            <input type="checkbox" ${checked ? 'checked' : ''} aria-label="Select ${folder}" style="width:17px;height:17px;accent-color:hsl(39,96%,58%)" />
+            <span class="check-dot" aria-hidden="true">${checked ? '✓' : ''}</span>
           `;
-          card.addEventListener('click', (e) => {
+          card.addEventListener('click', () => {
             if (state.running) return;
             if (state.selectedFolders.has(folder)) state.selectedFolders.delete(folder);
             else state.selectedFolders.add(folder);
@@ -744,43 +953,68 @@
           list.appendChild(card);
         }
 
-        // Show up to 18 most recent thumbnails (offline from iPhone)
+        const previewItems = selectedItems().slice(-8).reverse();
+        const previewSec = el('previewSection');
         const grid = el('thumbGrid');
         grid.innerHTML = '';
-        const preview = selectedItems().slice(-18).reverse();
-        for (const it of preview) {
-          const tile = document.createElement('div');
-          tile.className = 'thumb-tile';
+        if (!previewItems.length) {
+          previewSec.style.display = 'none';
+          return;
+        }
+        previewSec.style.display = 'flex';
+        for (const it of previewItems) {
+          const primaryFile = it.files[0] || { n: 'Item', s: 0 };
+          let itemBytes = 0;
+          for (const f of it.files) if (f.s > 0) itemBytes += f.s;
+
+          const card = document.createElement('article');
+          card.className = 'thumb-card';
           const img = document.createElement('img');
           img.loading = 'lazy';
-          img.alt = it.files[0] ? it.files[0].n : 'Item';
+          img.alt = primaryFile.n;
           img.src = apiUrl('/api/thumb', { i: it.i });
-          tile.appendChild(img);
+          card.appendChild(img);
+
           if (it.m === 'v') {
-            const tag = document.createElement('span');
-            tag.className = 'thumb-tag';
-            tag.textContent = 'VIDEO';
-            tile.appendChild(tag);
+            const chip = document.createElement('span');
+            chip.className = 'video-chip';
+            chip.textContent = 'VIDEO';
+            card.appendChild(chip);
           }
-          grid.appendChild(tile);
+
+          const cap = document.createElement('div');
+          cap.className = 'thumb-caption';
+          cap.innerHTML = `<span class="name">${primaryFile.n}</span><span class="sz tabular">${fmtBytes(itemBytes)}</span>`;
+          card.appendChild(cap);
+          grid.appendChild(card);
         }
       }
 
       async function connectAndLoad() {
         try {
+          await syncNDLabsControlIfOnline();
+
           const pingRes = await beamFetch(apiUrl('/api/ping'));
           if (!pingRes.ok) throw new Error('Unreachable');
           state.ping = await pingRes.json();
+
+          el('versionFooter').textContent = state.ping.appVersion ? `iOS Engine v${state.ping.appVersion}` : '';
+          renderControlBanner(state.ping);
+          if (state.ping.blocked) {
+            el('connBadge').className = 'pill-badge';
+            el('connText').textContent = 'Locked by ND Labs';
+            el('transferHeadline').textContent = state.ping.blockReason || 'App Deactivated by ND Labs';
+            return;
+          }
 
           const manRes = await beamFetch(apiUrl('/api/manifest'));
           if (manRes.status === 403) {
             el('connectPanel').classList.add('visible');
             el('hostInput').value = apiBase;
-            el('connectPrompt').textContent = 'Enter the 4-digit PIN displayed on your iPhone screen:';
             el('connText').textContent = 'PIN Required';
             return;
           }
-          if (!manRes.ok) throw new Error('Manifest failed');
+          if (!manRes.ok) throw new Error('Manifest unavailable');
 
           if (pin) sessionStorage.setItem('beam_pin', pin);
           el('connectPanel').classList.remove('visible');
@@ -788,16 +1022,17 @@
           state.manifest = await manRes.json();
           state.selectedFolders = new Set(state.manifest.items.map((x) => x.f));
 
-          el('connBadge').classList.add('live');
+          el('connBadge').className = 'pill-badge live';
           el('connText').textContent = `Connected · ${state.manifest.device}`;
-          el('deviceEyebrow').textContent = `${state.manifest.device} · Session ${state.manifest.sid}`;
+          el('deviceEyebrow').textContent = `Ready to Write Directly to Windows Disk · Session ${state.manifest.sid}`;
+          el('originReadout').textContent = apiBase || location.origin;
 
           let totalBytes = 0;
           for (const it of state.manifest.items) {
             for (const f of it.files) if (f.s > 0) totalBytes += f.s;
           }
           el('transferHeadline').textContent =
-            `${state.ping.photos.toLocaleString()} Photos & ${state.ping.videos.toLocaleString()} Videos (${fmtBytes(totalBytes)})`;
+            `${state.ping.photos.toLocaleString()} photos · ${state.ping.videos.toLocaleString()} videos · ${fmtBytes(totalBytes)}`;
 
           syncCleanupCheckboxUI(Boolean(state.ping.cleanupEnabled));
 
@@ -807,27 +1042,16 @@
           configureDirectFolderAvailability();
           renderFoldersAndThumbs();
           updateSelectionReadout();
-        } catch (err) {
+        } catch (_) {
           el('connectPanel').classList.add('visible');
-          el('hostInput').value = apiBase || 'http://172.20.10.1:8080';
-          el('connBadge').classList.remove('live');
+          if (!el('hostInput').value) el('hostInput').value = apiBase || location.origin;
+          el('connBadge').className = 'pill-badge';
           el('connText').textContent = 'Waiting for iPhone';
         }
       }
 
-      function syncCleanupCheckboxUI(enabled) {
-        const chk = el('chkCleanupMode');
-        const hint = el('cleanupOptHint');
-        chk.checked = enabled;
-        hint.textContent = enabled
-          ? 'Enabled: once files are verified byte-for-byte on PC, your iPhone unlocks a Free Up Space button (moves verified items to Recently Deleted).'
-          : 'Unchecked (Copy Only): Beam leaves every photo & video untouched on your iPhone.';
-      }
-
-      // Direct-to-Folder Transfer Engine: 4 concurrent HTTP streams, atomic createWritable,
-      // instant size-verified skip on resume, and optional batch verification reporting back to iPhone.
       async function startDirectFolderTransfer() {
-        if (state.running || !state.manifest) return;
+        if (state.running || state.blocked || !state.manifest) return;
         const items = selectedItems();
         if (!items.length) return;
 
@@ -835,7 +1059,7 @@
         try {
           rootHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
         } catch (_) {
-          return; // User cancelled folder picker
+          return;
         }
 
         state.running = true;
@@ -843,9 +1067,7 @@
         el('btnPickFolder').disabled = true;
         el('btnStreamZip').disabled = true;
         el('btnStop').style.display = 'inline-flex';
-        el('progFill').classList.remove('done');
 
-        // Cache nested directory handles (`2026/03 March`) so we don't re-create per file
         const dirCache = new Map();
         async function ensureFolder(relFolder) {
           if (dirCache.has(relFolder)) return dirCache.get(relFolder);
@@ -857,11 +1079,9 @@
           return cur;
         }
 
-        // Flatten work queue while tracking per-item completion for safe iPhone cleanup
         const tasks = [];
         const remainingPerItem = new Map();
         let totalPlannedBytes = 0;
-
         for (const it of items) {
           remainingPerItem.set(it.i, it.files.length);
           for (const f of it.files) {
@@ -894,8 +1114,7 @@
             : (totalFiles > 0 ? (doneFiles / totalFiles) * 100 : 100);
           const remBytes = Math.max(0, totalPlannedBytes - coveredBytes);
 
-          el('progCount').textContent = `${doneFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files`;
-          el('progPct').textContent = `${pct.toFixed(1)}%`;
+          el('progSummary').textContent = `${doneFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files · ${pct.toFixed(1)}%`;
           el('progFill').style.width = `${pct.toFixed(2)}%`;
           el('statSpeed').textContent = `${(rate / 1048576).toFixed(1)} MB/s`;
           el('statEta').textContent = rate > 1024 ? fmtEta(remBytes / rate) : '—';
@@ -934,7 +1153,6 @@
           const { item, file } = task;
           const dir = await ensureFolder(item.f);
 
-          // Instant crash-resume check: if file already exists with exact expected size (>0), skip!
           if (file.s > 0) {
             try {
               const existingHandle = await dir.getFileHandle(file.n, { create: false });
@@ -944,27 +1162,27 @@
                 skippedBytes += file.s;
                 doneFiles++;
                 await markFileComplete(item.i);
-                updateUI(`Skipped (already verified): ${item.f}/${file.n}`);
+                updateUI(`Skipped verified file: ${item.f}/${file.n}`);
                 return;
               }
-            } catch (_) {
-              // File doesn't exist yet — proceed to stream
-            }
+            } catch (_) {}
           }
 
-          // Stream with up to 3 automatic retries on transient Wi-Fi hiccups
           let lastErr = null;
           for (let attempt = 1; attempt <= 3; attempt++) {
             if (state.abortCtrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
             let writable = null;
             try {
               const fh = await dir.getFileHandle(file.n, { create: true });
-              // createWritable writes to a .crswap temp file and atomically renames ONLY on .close()!
               writable = await fh.createWritable();
 
               const res = await beamFetch(apiUrl('/api/file', { i: item.i, r: file.r }), {
                 signal: state.abortCtrl.signal
               });
+              if (res.status === 410) {
+                state.abortCtrl.abort();
+                throw new Error('Deactivated by ND Labs');
+              }
               if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
 
               const reader = res.body.getReader();
@@ -980,7 +1198,7 @@
               }
 
               if (file.s > 0 && received !== file.s) {
-                throw new Error(`Incomplete byte count (${received} != ${file.s})`);
+                throw new Error(`Size mismatch (${received} != ${file.s})`);
               }
 
               await writable.close();
@@ -999,15 +1217,13 @@
           updateUI(`Failed after 3 attempts: ${item.f}/${file.n} (${lastErr ? lastErr.message : 'error'})`);
         }
 
-        // 4 concurrent workers saturate Wi-Fi / Hotspot without starving disk I/O
         let cursor = 0;
-        const CONCURRENCY = 4;
-        const workers = Array.from({ length: CONCURRENCY }, async () => {
+        const workers = Array.from({ length: 4 }, async () => {
           while (cursor < tasks.length && !state.abortCtrl.signal.aborted) {
             const myTask = tasks[cursor++];
             try {
               await transferOne(myTask);
-            } catch (err) {
+            } catch (_) {
               if (state.abortCtrl.signal.aborted) break;
             }
           }
@@ -1023,23 +1239,21 @@
         el('btnStop').style.display = 'none';
 
         if (aborted) {
-          el('logLine').textContent = `Paused at ${doneFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files — pick the same folder anytime to resume instantly.`;
+          el('logLine').textContent = `Paused at ${doneFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files — re-pick the same folder anytime to resume.`;
         } else if (failedFiles === 0) {
-          el('progFill').classList.add('done');
-          el('progPct').textContent = '100.0%';
+          el('progSummary').textContent = `${totalFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files · 100.0%`;
           el('progFill').style.width = '100%';
           el('statEta').textContent = 'Done';
           el('logLine').textContent = el('chkCleanupMode').checked
-            ? `Complete! ${doneFiles.toLocaleString()} files verified byte-for-byte on your PC. Tap Free Up Space on your iPhone whenever you're ready.`
-            : `Complete! ${doneFiles.toLocaleString()} files saved to your PC (Copy Only mode — all originals kept untouched on iPhone).`;
+            ? `Complete! ${doneFiles.toLocaleString()} originals verified on disk. Check your iPhone if you want to free up space.`
+            : `Complete! ${doneFiles.toLocaleString()} originals saved to your PC (Copy Only — iPhone library untouched).`;
         } else {
-          el('logLine').textContent = `Finished with ${failedFiles} failed file(s). Click Pick PC Folder on the same folder to retry only the missing files.`;
+          el('logLine').textContent = `Completed with ${failedFiles} failed file(s). Pick the same folder again to retry only missing files.`;
         }
       }
 
-      // Streaming ZIP64 download (works on plain HTTP in any browser, zero phone temp disk)
       function startZipDownload() {
-        if (!state.manifest) return;
+        if (!state.manifest || state.blocked) return;
         const items = selectedItems();
         if (!items.length) return;
         const allSelected = items.length === state.manifest.items.length;
@@ -1050,7 +1264,10 @@
         location.href = url;
       }
 
-      // Wire UI Events
+      el('togglePinBtn').addEventListener('click', () => {
+        el('connectPanel').classList.toggle('visible');
+      });
+
       el('chkCleanupMode').addEventListener('change', async () => {
         const enabled = el('chkCleanupMode').checked;
         syncCleanupCheckboxUI(enabled);
@@ -1078,7 +1295,7 @@
       for (const id of ['filterAll', 'filterVideos', 'filterPhotos']) {
         el(id).addEventListener('click', () => {
           if (state.running) return;
-          for (const b of document.querySelectorAll('.filter-pills .pill')) b.classList.remove('active');
+          for (const b of document.querySelectorAll('.segmented button')) b.classList.remove('active');
           el(id).classList.add('active');
           state.mediaFilter = el(id).dataset.filter;
           renderFoldersAndThumbs();

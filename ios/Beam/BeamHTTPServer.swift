@@ -27,6 +27,7 @@ public final class BeamHTTPServer: @unchecked Sendable {
     }
 
     private let vault: PhotoVault
+    private let remoteControl: RemoteControlManager
     private let queue = DispatchQueue(label: "app.beam.server", qos: .userInitiated)
     private var httpListener: NWListener?
     private var httpsListener: NWListener?
@@ -41,8 +42,9 @@ public final class BeamHTTPServer: @unchecked Sendable {
     public var onMetricsUpdate: ((LiveMetrics) -> Void)?
     public var onCleanupModeChanged: ((Bool) -> Void)?
 
-    public init(vault: PhotoVault) {
+    public init(vault: PhotoVault, remoteControl: RemoteControlManager) {
         self.vault = vault
+        self.remoteControl = remoteControl
     }
 
     public func setAllowCloudOriginals(_ allow: Bool) {
@@ -270,8 +272,28 @@ public final class BeamHTTPServer: @unchecked Sendable {
 
         case "/api/ping":
             let sum = vault.currentSummary()
+            let (eval, cfg) = remoteControl.currentSnapshot()
+            let blocked: Bool
+            var blockReason = ""
+            switch eval {
+            case .allowed:
+                blocked = false
+            case .blockedDeactivated(let title, let msg, _):
+                blocked = true
+                blockReason = "\(title) — \(msg)"
+            case .blockedForceUpdate(_, let reqVer, _, _, _):
+                blocked = true
+                blockReason = "Update required (minimum v\(reqVer))"
+            }
             let info: [String: Any] = [
-                "ok": true,
+                "ok": !blocked,
+                "blocked": blocked,
+                "blockReason": blockReason,
+                "publisher": "Product of ND Labs",
+                "appVersion": remoteControl.versionString,
+                "latestVersion": cfg.latestVersion,
+                "downloadURL": cfg.downloadURL,
+                "bannerMessage": cfg.bannerMessage ?? "",
                 "sid": sum.sessionID,
                 "photos": sum.photoCount,
                 "videos": sum.videoCount,
@@ -287,7 +309,20 @@ public final class BeamHTTPServer: @unchecked Sendable {
             let body = (try? JSONSerialization.data(withJSONObject: info)) ?? Data("{}".utf8)
             sendSimple(conn: conn, status: 200, contentType: "application/json", body: body, keepAlive: req.keepAlive, done: done)
 
+        case "/api/control-sync":
+            guard req.method == "POST" else {
+                sendSimple(conn: conn, status: 405, contentType: "application/json", body: Data("{\"error\":\"method_not_allowed\"}".utf8), keepAlive: req.keepAlive, done: done)
+                return
+            }
+            let accepted = remoteControl.applyIncomingJSON(req.body)
+            let resp = Data("{\"accepted\":\(accepted)}".utf8)
+            sendSimple(conn: conn, status: accepted ? 200 : 400, contentType: "application/json", body: resp, keepAlive: req.keepAlive, done: done)
+
         case "/api/manifest":
+            if case .allowed = remoteControl.currentSnapshot().0 {} else {
+                sendSimple(conn: conn, status: 410, contentType: "application/json", body: Data("{\"error\":\"app_deactivated_or_outdated\"}".utf8), keepAlive: false, done: done)
+                return
+            }
             guard checkPIN(req) else {
                 sendSimple(conn: conn, status: 403, contentType: "application/json", body: Data("{\"error\":\"invalid_pin\"}".utf8), keepAlive: req.keepAlive, done: done)
                 return
@@ -296,24 +331,28 @@ public final class BeamHTTPServer: @unchecked Sendable {
             sendSimple(conn: conn, status: 200, contentType: "application/json", body: data, keepAlive: req.keepAlive, done: done)
 
         case "/api/thumb":
+            let keepOpen = req.keepAlive
             guard checkPIN(req), let idx = Int(req.query["i"] ?? "") else {
-                sendSimple(conn: conn, status: 403, contentType: "text/plain", body: Data("Forbidden".utf8), keepAlive: req.keepAlive, done: done)
+                sendSimple(conn: conn, status: 403, contentType: "text/plain", body: Data("Forbidden".utf8), keepAlive: keepOpen, done: done)
                 return
             }
-            let keepAlive = req.keepAlive
             Task {
                 if let jpg = await self.vault.thumbnailJPEG(itemIndex: idx) {
                     self.queue.async {
-                        self.sendSimple(conn: conn, status: 200, contentType: "image/jpeg", body: jpg, keepAlive: keepAlive, done: done)
+                        self.sendSimple(conn: conn, status: 200, contentType: "image/jpeg", body: jpg, keepAlive: keepOpen, done: done)
                     }
                 } else {
                     self.queue.async {
-                        self.sendSimple(conn: conn, status: 404, contentType: "text/plain", body: Data("No thumbnail".utf8), keepAlive: keepAlive, done: done)
+                        self.sendSimple(conn: conn, status: 404, contentType: "text/plain", body: Data("No thumbnail".utf8), keepAlive: keepOpen, done: done)
                     }
                 }
             }
 
         case "/api/file":
+            if case .allowed = remoteControl.currentSnapshot().0 {} else {
+                sendSimple(conn: conn, status: 410, contentType: "application/json", body: Data("{\"error\":\"app_deactivated_or_outdated\"}".utf8), keepAlive: false, done: done)
+                return
+            }
             guard checkPIN(req),
                   let i = Int(req.query["i"] ?? ""),
                   let r = Int(req.query["r"] ?? ""),
@@ -324,6 +363,10 @@ public final class BeamHTTPServer: @unchecked Sendable {
             streamSingleResource(conn: conn, resource: resource, manifestFile: mf, keepAlive: req.keepAlive, done: done)
 
         case "/api/zip":
+            if case .allowed = remoteControl.currentSnapshot().0 {} else {
+                sendSimple(conn: conn, status: 410, contentType: "text/plain", body: Data("App deactivated or update required by ND Labs".utf8), keepAlive: false, done: done)
+                return
+            }
             guard checkPIN(req) else {
                 sendSimple(conn: conn, status: 403, contentType: "text/plain", body: Data("Invalid PIN".utf8), keepAlive: false, done: done)
                 return

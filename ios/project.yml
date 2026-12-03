@@ -30,8 +30,8 @@ targets:
       path: Beam/Info.plist
       properties:
         CFBundleDisplayName: Beam
-        CFBundleShortVersionString: "1.0.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "2"
         LSRequiresIPhoneOS: true
         UILaunchScreen:
           UIColorName: ""
@@ -42,8 +42,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSPhotoLibraryUsageDescription: "Beam reads your photos and videos at full original quality so you can beam them directly to your Windows PC over Wi‑Fi — and optionally free up space once verified."
-        NSLocalNetworkUsageDescription: "Beam runs a temporary local Wi‑Fi transfer server on your iPhone so your laptop browser can save your library directly to a folder."
+        NSPhotoLibraryUsageDescription: "Beam (Product of ND Labs) reads your photos and videos at full original quality so you can beam them directly to your Windows PC over Wi‑Fi or Personal Hotspot — and optionally free up space once verified."
+        NSLocalNetworkUsageDescription: "Beam (Product of ND Labs) runs a temporary local Wi‑Fi transfer server on your iPhone so your laptop browser can save your library directly to a folder."
         NSBonjourServices:
           - "_http._tcp"
         UIBackgroundModes:

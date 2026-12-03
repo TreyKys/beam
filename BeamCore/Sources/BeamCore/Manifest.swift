@@ -47,14 +47,17 @@ public struct ManifestItem: Codable, Equatable, Sendable {
 }
 
 public struct Manifest: Codable, Equatable, Sendable {
-    public var v: Int = 1
+    public var v: Int
     /// Session id. Changes whenever the phone rebuilds its index.
     public var sid: String
     public var device: String
     public var items: [ManifestItem]
 
     public init(v: Int = 1, sid: String, device: String, items: [ManifestItem]) {
-        self.v = v; self.sid = sid; self.device = device; self.items = items
+        self.v = v
+        self.sid = sid
+        self.device = device
+        self.items = items
     }
 }
 

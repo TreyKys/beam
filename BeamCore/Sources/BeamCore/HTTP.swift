@@ -1,7 +1,7 @@
 import Foundation
 
 /// A parsed HTTP/1.x request.
-public struct HTTPRequest: Equatable {
+public struct HTTPRequest: Equatable, Sendable {
     public var method: String
     /// Raw request target, e.g. `/api/file?i=3&r=0`.
     public var target: String
