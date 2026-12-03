@@ -1,7 +1,7 @@
 import Foundation
 
 /// The kinds of resources Beam exports for an asset.
-public enum ResourceKind: String, Codable, CaseIterable {
+public enum ResourceKind: String, Codable, CaseIterable, Sendable {
     case photo                  // original photo (HEIC/JPEG/PNG/DNG…)
     case photoEdited            // current edited rendering of the photo
     case video                  // original video
@@ -14,7 +14,7 @@ public enum ResourceKind: String, Codable, CaseIterable {
 }
 
 /// One file the computer can download.
-public struct ManifestFile: Codable, Equatable {
+public struct ManifestFile: Codable, Equatable, Sendable {
     /// Index of the resource within the asset's resource list on the phone.
     public var r: Int
     /// File name (unique within its folder, Windows-safe).
@@ -30,7 +30,7 @@ public struct ManifestFile: Codable, Equatable {
 }
 
 /// One photo/video (a PHAsset) in the library.
-public struct ManifestItem: Codable, Equatable {
+public struct ManifestItem: Codable, Equatable, Sendable {
     /// Index of the asset in the phone's ordered asset list; stable for the lifetime of a session id.
     public var i: Int
     /// Creation date as Unix seconds (nil if unknown).
@@ -40,14 +40,22 @@ public struct ManifestItem: Codable, Equatable {
     /// Media: "p" photo, "v" video.
     public var m: String
     public var files: [ManifestFile]
+
+    public init(i: Int, t: Double?, f: String, m: String, files: [ManifestFile]) {
+        self.i = i; self.t = t; self.f = f; self.m = m; self.files = files
+    }
 }
 
-public struct Manifest: Codable, Equatable {
+public struct Manifest: Codable, Equatable, Sendable {
     public var v: Int = 1
     /// Session id. Changes whenever the phone rebuilds its index.
     public var sid: String
     public var device: String
     public var items: [ManifestItem]
+
+    public init(v: Int = 1, sid: String, device: String, items: [ManifestItem]) {
+        self.v = v; self.sid = sid; self.device = device; self.items = items
+    }
 }
 
 /// Input describing an asset's resource, as read from PhotoKit.
