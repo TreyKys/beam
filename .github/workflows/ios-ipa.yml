@@ -1,0 +1,59 @@
+name: Build Beam iOS (.ipa) & Run Core Tests
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: macOS Xcode Build &Unsigned Sideload .ipa
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run BeamCore Swift unit tests (CRC32, HTTP, FilePlanner, ZIP64, X.509 SAN DER)
+        working-directory: BeamCore
+        run: swift test -c release
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build Beam for iOS (arm64 Release, unsigned for free sideloading)
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project Beam.xcodeproj \
+            -scheme Beam \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build
+
+      - name: Package Beam.ipa for Sideloadly / AltStore
+        working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Beam.app Payload/Beam.app
+          zip -qry Beam.ipa Payload
+          ls -lh Beam.ipa
+
+      - name: Upload Beam.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Beam-iOS-Sideload-IPA
+          path: ios/Beam.ipa
+          if-no-files-found: error
+          retention-days: 90

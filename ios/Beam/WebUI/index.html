@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Beam — Offline iPhone → PC Bulk Transfer</title>
+  <meta name="description" content="Move 80+ GB of original iPhone photos and videos directly to your Windows PC folder over Wi‑Fi or Personal Hotspot — 100% offline, resumable, zero compression." />
+  <style>
+    :root {
+      --bg-0: hsl(224, 24%, 6%);
+      --bg-1: hsl(223, 21%, 10%);
+      --bg-2: hsl(222, 18%, 13.5%);
+      --bg-elev: hsl(222, 18%, 17%);
+      --line: hsla(220, 20%, 88%, 0.09);
+      --line-strong: hsla(220, 20%, 88%, 0.17);
+      --text-0: hsl(210, 25%, 97%);
+      --text-1: hsla(214, 18%, 84%, 0.78);
+      --text-2: hsla(214, 14%, 72%, 0.52);
+      --amber: hsl(39, 96%, 58%);
+      --amber-soft: hsla(39, 96%, 58%, 0.14);
+      --mint: hsl(154, 70%, 50%);
+      --mint-soft: hsla(154, 70%, 50%, 0.14);
+      --coral: hsl(4, 84%, 63%);
+      --radius-lg: 16px;
+      --radius-md: 11px;
+      --radius-sm: 8px;
+      --font-sans: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      --font-mono: "Cascadia Mono", "Consolas", ui-monospace, SFMono-Regular, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background: radial-gradient(1100px 540px at 15% -10%, hsla(39, 95%, 56%, 0.07), transparent 60%),
+                  var(--bg-0);
+      color: var(--text-0);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.5;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 28px 24px 64px;
+    }
+
+    /* Top Header */
+    header.topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 22px;
+      border-bottom: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+    }
+
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      background: var(--amber-soft);
+      border: 1px solid hsla(39, 96%, 58%, 0.3);
+      display: grid;
+      place-items: center;
+      color: var(--amber);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .brand p {
+      font-size: 12.5px;
+      color: var(--text-2);
+    }
+
+    .status-cluster {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--bg-1);
+      border: 1px solid var(--line);
+      color: var(--text-1);
+    }
+
+    .badge .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--text-2);
+    }
+
+    .badge.live {
+      color: var(--mint);
+      border-color: hsla(154, 70%, 50%, 0.28);
+      background: var(--mint-soft);
+    }
+
+    .badge.live .dot { background: var(--mint); }
+
+    /* PIN / Connect Strip */
+    .connect-panel {
+      margin-top: 22px;
+      background: var(--bg-1);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 20px 22px;
+      display: none;
+    }
+
+    .connect-panel.visible { display: block; }
+
+    .connect-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    input.text-input {
+      background: var(--bg-0);
+      border: 1px solid var(--line-strong);
+      color: var(--text-0);
+      font-family: var(--font-mono);
+      font-size: 14px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      outline: none;
+      min-width: 220px;
+      transition: border-color 0.15s ease;
+    }
+
+    input.text-input:focus { border-color: var(--amber); }
+
+    /* Main Transfer Deck */
+    .deck {
+      margin-top: 22px;
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 18px;
+    }
+
+    @media (max-width: 880px) {
+      .deck { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--bg-1);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+    }
+
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-2);
+    }
+
+    .headline {
+      margin-top: 6px;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+    }
+
+    .subcopy {
+      margin-top: 8px;
+      color: var(--text-1);
+      font-size: 14px;
+    }
+
+    /* Buttons */
+    .actions {
+      margin-top: 18px;
+      display: flex;
+      gap: 11px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    button.btn {
+      appearance: none;
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-family: var(--font-sans);
+      font-size: 14px;
+      font-weight: 650;
+      padding: 11px 18px;
+      border-radius: var(--radius-md);
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+
+    button.btn:active { transform: translateY(1px); }
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.btn-primary {
+      background: var(--amber);
+      color: #0b0d12;
+    }
+    button.btn-primary:hover:not(:disabled) { filter: brightness(1.06); }
+
+    button.btn-secondary {
+      background: var(--bg-2);
+      color: var(--text-0);
+      border-color: var(--line-strong);
+    }
+    button.btn-secondary:hover:not(:disabled) { background: var(--bg-elev); }
+
+    button.btn-danger {
+      background: hsla(4, 84%, 63%, 0.14);
+      color: var(--coral);
+      border-color: hsla(4, 84%, 63%, 0.35);
+    }
+
+    /* Upgrade / HTTPS Helper Banner */
+    .https-callout {
+      margin-top: 16px;
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: var(--bg-2);
+      border: 1px solid var(--line-strong);
+      font-size: 13px;
+      color: var(--text-1);
+      display: none;
+    }
+
+    .https-callout.visible { display: block; }
+    .https-callout strong { color: var(--text-0); }
+    .https-callout code {
+      font-family: var(--font-mono);
+      background: rgba(0, 0, 0, 0.35);
+      padding: 2px 6px;
+      border-radius: 5px;
+      color: var(--amber);
+    }
+
+    /* Telemetry Panel */
+    .stats-grid {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .stat-box {
+      background: var(--bg-0);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-2);
+    }
+
+    .stat-value {
+      margin-top: 3px;
+      font-family: var(--font-mono);
+      font-size: 18px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-0);
+    }
+
+    .stat-value.mint { color: var(--mint); }
+    .stat-value.amber { color: var(--amber); }
+
+    /* Progress Bar */
+    .progress-wrap {
+      margin-top: 16px;
+    }
+
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--text-1);
+      font-family: var(--font-mono);
+      margin-bottom: 7px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      background: var(--bg-0);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--amber);
+      transition: width 0.2s ease;
+    }
+
+    .progress-fill.done { background: var(--mint); }
+
+    .log-line {
+      margin-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Filter & Month Browser */
+    .browser-section {
+      margin-top: 24px;
+      background: var(--bg-1);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 20px 24px;
+    }
+
+    .browser-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .filter-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    button.pill {
+      appearance: none;
+      background: var(--bg-0);
+      border: 1px solid var(--line);
+      color: var(--text-1);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    button.pill.active {
+      background: var(--amber-soft);
+      border-color: hsla(39, 96%, 58%, 0.4);
+      color: var(--amber);
+    }
+
+    .folder-list {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
+      gap: 10px;
+    }
+
+    .folder-card {
+      background: var(--bg-0);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .folder-card:hover { border-color: var(--line-strong); background: var(--bg-2); }
+    .folder-card.checked { border-color: hsla(39, 96%, 58%, 0.45); }
+
+    .folder-title {
+      font-size: 13.5px;
+      font-weight: 650;
+      color: var(--text-0);
+    }
+
+    .folder-sub {
+      font-size: 12px;
+      font-family: var(--font-mono);
+      color: var(--text-2);
+    }
+
+    /* Sample Thumbnails Strip */
+    .thumb-grid {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      gap: 8px;
+    }
+
+    .thumb-tile {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--bg-0);
+      border: 1px solid var(--line);
+    }
+
+    .thumb-tile img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .thumb-tag {
+      position: absolute;
+      right: 5px;
+      bottom: 5px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+        </div>
+        <div>
+          <h1>Beam</h1>
+          <p>Zero-Internet iPhone → Windows PC Bulk Transfer</p>
+        </div>
+      </div>
+
+      <div class="status-cluster">
+        <div id="connBadge" class="badge">
+          <span class="dot"></span>
+          <span id="connText">Connecting to iPhone…</span>
+        </div>
+        <div class="badge">
+          <span id="modeTag">100% Local Radio · 0 KB Internet</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- PIN / Remote Host Input (only shown if PIN missing/wrong or opened standalone) -->
+    <section id="connectPanel" class="connect-panel" aria-label="Phone Connection">
+      <div class="eyebrow">Connect to iPhone</div>
+      <p class="subcopy" id="connectPrompt">Enter the iPhone address and 4-digit PIN shown on your iPhone screen.</p>
+      <div class="connect-row">
+        <input id="hostInput" class="text-input" type="text" placeholder="http://192.168.1.23:8080" />
+        <input id="pinInput" class="text-input" type="text" maxlength="8" placeholder="4-digit PIN" style="min-width:140px;max-width:160px" />
+        <button id="connectBtn" class="btn btn-primary" type="button">Connect</button>
+      </div>
+    </section>
+
+    <main class="deck">
+      <!-- Left: Primary Action -->
+      <section class="panel" aria-labelledby="transferHeadline">
+        <div class="eyebrow" id="deviceEyebrow">iPhone Library</div>
+        <h2 class="headline" id="transferHeadline">Loading photo &amp; video manifest…</h2>
+        <p class="subcopy" id="transferSub">
+          Original HEIC, ProRAW, Live Photos &amp; 4K 60fps MOV — organized automatically into <strong>Year / Month</strong> folders on your PC.
+        </p>
+
+        <div class="actions">
+          <button id="btnPickFolder" class="btn btn-primary" type="button" disabled>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+            <span id="btnPickLabel">Pick PC Folder &amp; Start Beam</span>
+          </button>
+
+          <button id="btnStreamZip" class="btn btn-secondary" type="button" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+            <span>Download as Streaming .ZIP</span>
+          </button>
+
+          <button id="btnStop" class="btn btn-danger" type="button" style="display:none">
+            Pause Transfer
+          </button>
+        </div>
+
+        <label id="cleanupOptLabel" style="margin-top:14px;display:flex;align-items:flex-start;gap:10px;padding:11px 13px;border-radius:var(--radius-md);background:var(--bg-0);border:1px solid var(--line);cursor:pointer;user-select:none">
+          <input id="chkCleanupMode" type="checkbox" style="margin-top:3px;width:16px;height:16px;accent-color:hsl(154,70%,50%);flex-shrink:0" />
+          <span style="font-size:13px;color:var(--text-1);line-height:1.4">
+            <strong style="color:var(--text-0)">Offer Verified Space Cleanup on iPhone after transfer</strong><br />
+            <span id="cleanupOptHint" style="font-size:12px;color:var(--text-2)">Unchecked (Copy Only): Beam leaves every photo &amp; video untouched on your iPhone.</span>
+          </span>
+        </label>
+
+        <div id="httpsCallout" class="https-callout"></div>
+
+        <div class="progress-wrap">
+          <div class="progress-meta">
+            <span id="progCount">0 / 0 files</span>
+            <span id="progPct">0.0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progFill" class="progress-fill"></div>
+          </div>
+          <div id="logLine" class="log-line">Idle — choose a destination folder on your Windows laptop (e.g. D:\iPhone Backup).</div>
+        </div>
+      </section>
+
+      <!-- Right: Live Throughput & Resume Telemetry -->
+      <section class="panel" aria-label="Transfer Telemetry">
+        <div class="eyebrow">Engine Telemetry · 4× Parallel Streams</div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">Throughput</div>
+            <div id="statSpeed" class="stat-value mint">0.0 MB/s</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">ETA</div>
+            <div id="statEta" class="stat-value">—</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Written to Disk</div>
+            <div id="statBytes" class="stat-value amber">0 B</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Skipped (Resumed)</div>
+            <div id="statSkipped" class="stat-value">0 files</div>
+          </div>
+        </div>
+
+        <p class="subcopy" style="margin-top:14px;font-size:12.8px">
+          <strong>Crash-proof resume:</strong> if Wi‑Fi drops or your laptop sleeps at 52 GB, pick the same folder again — Beam checks every file's exact byte size in milliseconds and resumes right where it stopped.
+        </p>
+      </section>
+    </main>
+
+    <!-- Month / Media Selector + Offline Thumbnail Preview -->
+    <section class="browser-section" aria-label="Library Selection">
+      <div class="browser-toolbar">
+        <div class="filter-pills">
+          <button class="pill active" data-filter="all" type="button" id="filterAll">All Originals</button>
+          <button class="pill" data-filter="v" type="button" id="filterVideos">Videos Only</button>
+          <button class="pill" data-filter="p" type="button" id="filterPhotos">Photos Only</button>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center">
+          <span id="selectionSummary" style="font-family:var(--font-mono);font-size:12.5px;color:var(--text-1)">—</span>
+          <button id="toggleAllFoldersBtn" class="pill" type="button">Deselect All Months</button>
+        </div>
+      </div>
+
+      <div id="folderList" class="folder-list"></div>
+      <div id="thumbGrid" class="thumb-grid"></div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const qs = new URLSearchParams(location.search);
+      let apiBase = (qs.get('phone') || '').replace(/\/+$/, '');
+      let pin = qs.get('pin') || sessionStorage.getItem('beam_pin') || '';
+
+      // If served directly from the iPhone (port 8080 or 8443), use same origin.
+      if (!apiBase && (location.protocol === 'http:' || location.protocol === 'https:') && location.host) {
+        apiBase = location.origin;
+      }
+
+      const el = (id) => document.getElementById(id);
+      const state = {
+        ping: null,
+        manifest: null,
+        mediaFilter: 'all',       // 'all' | 'v' | 'p'
+        selectedFolders: new Set(),
+        running: false,
+        abortCtrl: null
+      };
+
+      function fmtBytes(bytes) {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        let u = 0, v = bytes;
+        while (v >= 1024 && u < units.length - 1) { v /= 1024; u++; }
+        return `${v.toFixed(u >= 3 ? 2 : (u >= 2 ? 1 : 0))} ${units[u]}`;
+      }
+
+      function fmtEta(sec) {
+        if (!Number.isFinite(sec) || sec <= 0) return '—';
+        if (sec < 60) return `${Math.ceil(sec)}s`;
+        const m = Math.floor(sec / 60), s = Math.ceil(sec % 60);
+        if (m < 60) return `${m}m ${s}s`;
+        const h = Math.floor(m / 60), rm = m % 60;
+        return `${h}h ${rm}m`;
+      }
+
+      function apiUrl(path, extraParams = {}) {
+        const u = new URL(path, apiBase || location.origin);
+        if (pin) u.searchParams.set('pin', pin);
+        for (const [k, v] of Object.entries(extraParams)) {
+          if (v !== undefined && v !== null) u.searchParams.set(k, String(v));
+        }
+        return u.toString();
+      }
+
+      async function beamFetch(url, opts = {}) {
+        // targetAddressSpace: 'local' supports Chrome 142+ Local Network Access when run from HTTPS
+        return fetch(url, Object.assign({ targetAddressSpace: 'local' }, opts));
+      }
+
+      function configureDirectFolderAvailability() {
+        const hasFS = typeof window.showDirectoryPicker === 'function';
+        const callout = el('httpsCallout');
+        const btnPick = el('btnPickFolder');
+        const btnZip = el('btnStreamZip');
+
+        btnZip.disabled = !state.manifest;
+
+        if (hasFS) {
+          btnPick.disabled = !state.manifest;
+          el('btnPickLabel').textContent = 'Pick PC Folder & Start Beam';
+          callout.classList.remove('visible');
+          return;
+        }
+
+        // Plain HTTP on LAN IP: Chrome/Edge hide showDirectoryPicker until opened on Beam's offline HTTPS port (8443)
+        if (state.ping && state.ping.tls && location.protocol === 'http:') {
+          const secureUrl = `https://${location.hostname}:${state.ping.httpsPort}${location.search}`;
+          btnPick.disabled = false;
+          el('btnPickLabel').textContent = 'Unlock Direct Folder Mode (Offline HTTPS)';
+          btnPick.onclick = () => { location.href = secureUrl; };
+
+          callout.innerHTML =
+            `<strong>Want direct-to-folder writing + crash resume (no .zip unpacking)?</strong> ` +
+            `Edge &amp; Chrome require local HTTPS before letting a page write directly to a Windows folder. ` +
+            `Click <strong>Unlock Direct Folder Mode</strong> above (<code>${secureUrl}</code>), then click ` +
+            `<strong>Advanced → Continue to ${location.hostname}</strong> once — 100% offline, zero internet. ` +
+            `Or click <strong>Download as Streaming .ZIP</strong> right now with zero prompts.`;
+          callout.classList.add('visible');
+        } else {
+          // Firefox / Safari fallback: Streaming ZIP64 works everywhere
+          btnPick.disabled = true;
+          el('btnPickLabel').textContent = 'Direct Folder Requires Edge or Chrome';
+          callout.innerHTML =
+            `<strong>Browser note:</strong> Direct folder writing uses Chromium's File System Access API (Microsoft Edge or Google Chrome on Windows). ` +
+            `In this browser, use <strong>Download as Streaming .ZIP</strong> — it streams all originals at full speed without using a single megabyte of temporary storage on your iPhone.`;
+          callout.classList.add('visible');
+        }
+      }
+
+      function selectedItems() {
+        if (!state.manifest) return [];
+        return state.manifest.items.filter((it) => {
+          if (!state.selectedFolders.has(it.f)) return false;
+          if (state.mediaFilter !== 'all' && it.m !== state.mediaFilter) return false;
+          return true;
+        });
+      }
+
+      function updateSelectionReadout() {
+        const items = selectedItems();
+        let files = 0, bytes = 0;
+        for (const it of items) {
+          for (const f of it.files) {
+            files++;
+            if (f.s > 0) bytes += f.s;
+          }
+        }
+        el('selectionSummary').textContent = `${items.length.toLocaleString()} items · ${files.toLocaleString()} files · ${fmtBytes(bytes)}`;
+        if (!state.running) {
+          el('progCount').textContent = `0 / ${files.toLocaleString()} files`;
+        }
+      }
+
+      function renderFoldersAndThumbs() {
+        if (!state.manifest) return;
+        const groups = new Map();
+        for (const it of state.manifest.items) {
+          if (state.mediaFilter !== 'all' && it.m !== state.mediaFilter) continue;
+          let g = groups.get(it.f);
+          if (!g) { g = { count: 0, bytes: 0 }; groups.set(it.f, g); }
+          g.count++;
+          for (const f of it.files) if (f.s > 0) g.bytes += f.s;
+        }
+
+        const list = el('folderList');
+        list.innerHTML = '';
+        const sortedFolders = Array.from(groups.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+        for (const [folder, info] of sortedFolders) {
+          const checked = state.selectedFolders.has(folder);
+          const card = document.createElement('div');
+          card.className = 'folder-card' + (checked ? ' checked' : '');
+          card.innerHTML = `
+            <div>
+              <div class="folder-title">${folder}</div>
+              <div class="folder-sub">${info.count.toLocaleString()} items · ${fmtBytes(info.bytes)}</div>
+            </div>
+            <input type="checkbox" ${checked ? 'checked' : ''} aria-label="Select ${folder}" style="width:17px;height:17px;accent-color:hsl(39,96%,58%)" />
+          `;
+          card.addEventListener('click', (e) => {
+            if (state.running) return;
+            if (state.selectedFolders.has(folder)) state.selectedFolders.delete(folder);
+            else state.selectedFolders.add(folder);
+            renderFoldersAndThumbs();
+            updateSelectionReadout();
+          });
+          list.appendChild(card);
+        }
+
+        // Show up to 18 most recent thumbnails (offline from iPhone)
+        const grid = el('thumbGrid');
+        grid.innerHTML = '';
+        const preview = selectedItems().slice(-18).reverse();
+        for (const it of preview) {
+          const tile = document.createElement('div');
+          tile.className = 'thumb-tile';
+          const img = document.createElement('img');
+          img.loading = 'lazy';
+          img.alt = it.files[0] ? it.files[0].n : 'Item';
+          img.src = apiUrl('/api/thumb', { i: it.i });
+          tile.appendChild(img);
+          if (it.m === 'v') {
+            const tag = document.createElement('span');
+            tag.className = 'thumb-tag';
+            tag.textContent = 'VIDEO';
+            tile.appendChild(tag);
+          }
+          grid.appendChild(tile);
+        }
+      }
+
+      async function connectAndLoad() {
+        try {
+          const pingRes = await beamFetch(apiUrl('/api/ping'));
+          if (!pingRes.ok) throw new Error('Unreachable');
+          state.ping = await pingRes.json();
+
+          const manRes = await beamFetch(apiUrl('/api/manifest'));
+          if (manRes.status === 403) {
+            el('connectPanel').classList.add('visible');
+            el('hostInput').value = apiBase;
+            el('connectPrompt').textContent = 'Enter the 4-digit PIN displayed on your iPhone screen:';
+            el('connText').textContent = 'PIN Required';
+            return;
+          }
+          if (!manRes.ok) throw new Error('Manifest failed');
+
+          if (pin) sessionStorage.setItem('beam_pin', pin);
+          el('connectPanel').classList.remove('visible');
+
+          state.manifest = await manRes.json();
+          state.selectedFolders = new Set(state.manifest.items.map((x) => x.f));
+
+          el('connBadge').classList.add('live');
+          el('connText').textContent = `Connected · ${state.manifest.device}`;
+          el('deviceEyebrow').textContent = `${state.manifest.device} · Session ${state.manifest.sid}`;
+
+          let totalBytes = 0;
+          for (const it of state.manifest.items) {
+            for (const f of it.files) if (f.s > 0) totalBytes += f.s;
+          }
+          el('transferHeadline').textContent =
+            `${state.ping.photos.toLocaleString()} Photos & ${state.ping.videos.toLocaleString()} Videos (${fmtBytes(totalBytes)})`;
+
+          syncCleanupCheckboxUI(Boolean(state.ping.cleanupEnabled));
+
+          if (typeof window.showDirectoryPicker === 'function') {
+            el('btnPickFolder').onclick = startDirectFolderTransfer;
+          }
+          configureDirectFolderAvailability();
+          renderFoldersAndThumbs();
+          updateSelectionReadout();
+        } catch (err) {
+          el('connectPanel').classList.add('visible');
+          el('hostInput').value = apiBase || 'http://172.20.10.1:8080';
+          el('connBadge').classList.remove('live');
+          el('connText').textContent = 'Waiting for iPhone';
+        }
+      }
+
+      function syncCleanupCheckboxUI(enabled) {
+        const chk = el('chkCleanupMode');
+        const hint = el('cleanupOptHint');
+        chk.checked = enabled;
+        hint.textContent = enabled
+          ? 'Enabled: once files are verified byte-for-byte on PC, your iPhone unlocks a Free Up Space button (moves verified items to Recently Deleted).'
+          : 'Unchecked (Copy Only): Beam leaves every photo & video untouched on your iPhone.';
+      }
+
+      // Direct-to-Folder Transfer Engine: 4 concurrent HTTP streams, atomic createWritable,
+      // instant size-verified skip on resume, and optional batch verification reporting back to iPhone.
+      async function startDirectFolderTransfer() {
+        if (state.running || !state.manifest) return;
+        const items = selectedItems();
+        if (!items.length) return;
+
+        let rootHandle;
+        try {
+          rootHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        } catch (_) {
+          return; // User cancelled folder picker
+        }
+
+        state.running = true;
+        state.abortCtrl = new AbortController();
+        el('btnPickFolder').disabled = true;
+        el('btnStreamZip').disabled = true;
+        el('btnStop').style.display = 'inline-flex';
+        el('progFill').classList.remove('done');
+
+        // Cache nested directory handles (`2026/03 March`) so we don't re-create per file
+        const dirCache = new Map();
+        async function ensureFolder(relFolder) {
+          if (dirCache.has(relFolder)) return dirCache.get(relFolder);
+          let cur = rootHandle;
+          for (const seg of relFolder.split('/').filter(Boolean)) {
+            cur = await cur.getDirectoryHandle(seg, { create: true });
+          }
+          dirCache.set(relFolder, cur);
+          return cur;
+        }
+
+        // Flatten work queue while tracking per-item completion for safe iPhone cleanup
+        const tasks = [];
+        const remainingPerItem = new Map();
+        let totalPlannedBytes = 0;
+
+        for (const it of items) {
+          remainingPerItem.set(it.i, it.files.length);
+          for (const f of it.files) {
+            if (f.s > 0) totalPlannedBytes += f.s;
+            tasks.push({ item: it, file: f });
+          }
+        }
+
+        const totalFiles = tasks.length;
+        let doneFiles = 0;
+        let skippedFiles = 0;
+        let writtenBytes = 0;
+        let skippedBytes = 0;
+        let failedFiles = 0;
+        const verifiedBatch = [];
+        const speedSamples = [];
+
+        function updateUI(currentLabel) {
+          const now = performance.now();
+          while (speedSamples.length && now - speedSamples[0].t > 3000) speedSamples.shift();
+          let rate = 0;
+          if (speedSamples.length > 1) {
+            const span = Math.max(0.25, (now - speedSamples[0].t) / 1000);
+            const sum = speedSamples.reduce((a, b) => a + b.b, 0);
+            rate = sum / span;
+          }
+          const coveredBytes = writtenBytes + skippedBytes;
+          const pct = totalPlannedBytes > 0
+            ? Math.min(100, (coveredBytes / totalPlannedBytes) * 100)
+            : (totalFiles > 0 ? (doneFiles / totalFiles) * 100 : 100);
+          const remBytes = Math.max(0, totalPlannedBytes - coveredBytes);
+
+          el('progCount').textContent = `${doneFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files`;
+          el('progPct').textContent = `${pct.toFixed(1)}%`;
+          el('progFill').style.width = `${pct.toFixed(2)}%`;
+          el('statSpeed').textContent = `${(rate / 1048576).toFixed(1)} MB/s`;
+          el('statEta').textContent = rate > 1024 ? fmtEta(remBytes / rate) : '—';
+          el('statBytes').textContent = fmtBytes(writtenBytes);
+          el('statSkipped').textContent = `${skippedFiles.toLocaleString()} files`;
+          if (currentLabel) el('logLine').textContent = currentLabel;
+        }
+
+        async function flushVerified(force = false) {
+          if (!el('chkCleanupMode').checked) {
+            verifiedBatch.length = 0;
+            return;
+          }
+          if (!verifiedBatch.length) return;
+          if (!force && verifiedBatch.length < 25) return;
+          const batch = verifiedBatch.splice(0, verifiedBatch.length);
+          try {
+            await beamFetch(apiUrl('/api/verified'), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sid: state.manifest.sid, items: batch })
+            });
+          } catch (_) {}
+        }
+
+        async function markFileComplete(itemIndex) {
+          const left = (remainingPerItem.get(itemIndex) || 1) - 1;
+          remainingPerItem.set(itemIndex, left);
+          if (left === 0 && el('chkCleanupMode').checked) {
+            verifiedBatch.push(itemIndex);
+            await flushVerified(false);
+          }
+        }
+
+        async function transferOne(task) {
+          const { item, file } = task;
+          const dir = await ensureFolder(item.f);
+
+          // Instant crash-resume check: if file already exists with exact expected size (>0), skip!
+          if (file.s > 0) {
+            try {
+              const existingHandle = await dir.getFileHandle(file.n, { create: false });
+              const existingFile = await existingHandle.getFile();
+              if (existingFile.size === file.s) {
+                skippedFiles++;
+                skippedBytes += file.s;
+                doneFiles++;
+                await markFileComplete(item.i);
+                updateUI(`Skipped (already verified): ${item.f}/${file.n}`);
+                return;
+              }
+            } catch (_) {
+              // File doesn't exist yet — proceed to stream
+            }
+          }
+
+          // Stream with up to 3 automatic retries on transient Wi-Fi hiccups
+          let lastErr = null;
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            if (state.abortCtrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            let writable = null;
+            try {
+              const fh = await dir.getFileHandle(file.n, { create: true });
+              // createWritable writes to a .crswap temp file and atomically renames ONLY on .close()!
+              writable = await fh.createWritable();
+
+              const res = await beamFetch(apiUrl('/api/file', { i: item.i, r: file.r }), {
+                signal: state.abortCtrl.signal
+              });
+              if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+
+              const reader = res.body.getReader();
+              let received = 0;
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                await writable.write(value);
+                received += value.byteLength;
+                writtenBytes += value.byteLength;
+                speedSamples.push({ t: performance.now(), b: value.byteLength });
+                updateUI(`Beaming ${item.f}/${file.n} (${fmtBytes(received)})`);
+              }
+
+              if (file.s > 0 && received !== file.s) {
+                throw new Error(`Incomplete byte count (${received} != ${file.s})`);
+              }
+
+              await writable.close();
+              doneFiles++;
+              await markFileComplete(item.i);
+              updateUI(`Saved ${item.f}/${file.n}`);
+              return;
+            } catch (err) {
+              lastErr = err;
+              if (writable) { try { await writable.abort(); } catch (_) {} }
+              if (state.abortCtrl.signal.aborted) throw err;
+              await new Promise((r) => setTimeout(r, 400 * attempt));
+            }
+          }
+          failedFiles++;
+          updateUI(`Failed after 3 attempts: ${item.f}/${file.n} (${lastErr ? lastErr.message : 'error'})`);
+        }
+
+        // 4 concurrent workers saturate Wi-Fi / Hotspot without starving disk I/O
+        let cursor = 0;
+        const CONCURRENCY = 4;
+        const workers = Array.from({ length: CONCURRENCY }, async () => {
+          while (cursor < tasks.length && !state.abortCtrl.signal.aborted) {
+            const myTask = tasks[cursor++];
+            try {
+              await transferOne(myTask);
+            } catch (err) {
+              if (state.abortCtrl.signal.aborted) break;
+            }
+          }
+        });
+
+        await Promise.all(workers);
+        await flushVerified(true);
+
+        const aborted = state.abortCtrl.signal.aborted;
+        state.running = false;
+        el('btnPickFolder').disabled = false;
+        el('btnStreamZip').disabled = false;
+        el('btnStop').style.display = 'none';
+
+        if (aborted) {
+          el('logLine').textContent = `Paused at ${doneFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files — pick the same folder anytime to resume instantly.`;
+        } else if (failedFiles === 0) {
+          el('progFill').classList.add('done');
+          el('progPct').textContent = '100.0%';
+          el('progFill').style.width = '100%';
+          el('statEta').textContent = 'Done';
+          el('logLine').textContent = el('chkCleanupMode').checked
+            ? `Complete! ${doneFiles.toLocaleString()} files verified byte-for-byte on your PC. Tap Free Up Space on your iPhone whenever you're ready.`
+            : `Complete! ${doneFiles.toLocaleString()} files saved to your PC (Copy Only mode — all originals kept untouched on iPhone).`;
+        } else {
+          el('logLine').textContent = `Finished with ${failedFiles} failed file(s). Click Pick PC Folder on the same folder to retry only the missing files.`;
+        }
+      }
+
+      // Streaming ZIP64 download (works on plain HTTP in any browser, zero phone temp disk)
+      function startZipDownload() {
+        if (!state.manifest) return;
+        const items = selectedItems();
+        if (!items.length) return;
+        const allSelected = items.length === state.manifest.items.length;
+        const url = allSelected
+          ? apiUrl('/api/zip')
+          : apiUrl('/api/zip', { items: items.map((x) => x.i).join(',') });
+        el('logLine').textContent = 'Starting store-only ZIP64 stream — check your browser Downloads bar…';
+        location.href = url;
+      }
+
+      // Wire UI Events
+      el('chkCleanupMode').addEventListener('change', async () => {
+        const enabled = el('chkCleanupMode').checked;
+        syncCleanupCheckboxUI(enabled);
+        try {
+          await beamFetch(apiUrl('/api/cleanup-mode'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled })
+          });
+        } catch (_) {}
+      });
+
+      el('btnStreamZip').addEventListener('click', startZipDownload);
+      el('btnStop').addEventListener('click', () => {
+        if (state.abortCtrl) state.abortCtrl.abort();
+      });
+
+      el('connectBtn').addEventListener('click', () => {
+        const rawHost = el('hostInput').value.trim().replace(/\/+$/, '');
+        if (rawHost) apiBase = rawHost.startsWith('http') ? rawHost : `http://${rawHost}`;
+        pin = el('pinInput').value.trim();
+        connectAndLoad();
+      });
+
+      for (const id of ['filterAll', 'filterVideos', 'filterPhotos']) {
+        el(id).addEventListener('click', () => {
+          if (state.running) return;
+          for (const b of document.querySelectorAll('.filter-pills .pill')) b.classList.remove('active');
+          el(id).classList.add('active');
+          state.mediaFilter = el(id).dataset.filter;
+          renderFoldersAndThumbs();
+          updateSelectionReadout();
+        });
+      }
+
+      el('toggleAllFoldersBtn').addEventListener('click', () => {
+        if (state.running || !state.manifest) return;
+        const allFolders = new Set(state.manifest.items.map((x) => x.f));
+        if (state.selectedFolders.size === allFolders.size) {
+          state.selectedFolders.clear();
+          el('toggleAllFoldersBtn').textContent = 'Select All Months';
+        } else {
+          state.selectedFolders = allFolders;
+          el('toggleAllFoldersBtn').textContent = 'Deselect All Months';
+        }
+        renderFoldersAndThumbs();
+        updateSelectionReadout();
+      });
+
+      connectAndLoad();
+    })();
+  </script>
+</body>
+</html>

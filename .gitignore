@@ -1,0 +1,8 @@
+.DS_Store
+BeamCore/.build/
+BeamCore/.swiftpm/
+ios/Beam.xcodeproj/
+ios/build/
+ios/Payload/
+ios/*.ipa
+*.xcuserstate

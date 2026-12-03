@@ -1,0 +1,58 @@
+name: Beam
+options:
+  bundleIdPrefix: app.beam
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+  generateEmptyDirectories: true
+
+packages:
+  BeamCore:
+    path: ../BeamCore
+
+targets:
+  Beam:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Beam
+        excludes:
+          - "**/*.md"
+      - path: Beam/WebUI
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: BeamCore
+    info:
+      path: Beam/Info.plist
+      properties:
+        CFBundleDisplayName: Beam
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSPhotoLibraryUsageDescription: "Beam reads your photos and videos at full original quality so you can beam them directly to your Windows PC over Wi‑Fi — and optionally free up space once verified."
+        NSLocalNetworkUsageDescription: "Beam runs a temporary local Wi‑Fi transfer server on your iPhone so your laptop browser can save your library directly to a folder."
+        NSBonjourServices:
+          - "_http._tcp"
+        UIBackgroundModes:
+          - audio
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.beam.transfer
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
