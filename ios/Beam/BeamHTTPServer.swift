@@ -11,9 +11,9 @@ import BeamCore
 ///   offline Secure Context for Chrome/Edge's `showDirectoryPicker()`, writing
 ///   every photo & video directly into `YYYY/MM Month/` folders on Windows with
 ///   instant skip-existing resume and zero internet required.
-public final class BeamHTTPServer {
+public final class BeamHTTPServer: @unchecked Sendable {
 
-    public struct LiveMetrics: Equatable {
+    public struct LiveMetrics: Equatable, Sendable {
         public var isRunning: Bool = false
         public var httpPort: UInt16 = 8080
         public var httpsPort: UInt16 = 8443
@@ -300,14 +300,15 @@ public final class BeamHTTPServer {
                 sendSimple(conn: conn, status: 403, contentType: "text/plain", body: Data("Forbidden".utf8), keepAlive: req.keepAlive, done: done)
                 return
             }
+            let keepAlive = req.keepAlive
             Task {
                 if let jpg = await self.vault.thumbnailJPEG(itemIndex: idx) {
                     self.queue.async {
-                        self.sendSimple(conn: conn, status: 200, contentType: "image/jpeg", body: jpg, keepAlive: req.keepAlive, done: done)
+                        self.sendSimple(conn: conn, status: 200, contentType: "image/jpeg", body: jpg, keepAlive: keepAlive, done: done)
                     }
                 } else {
                     self.queue.async {
-                        self.sendSimple(conn: conn, status: 404, contentType: "text/plain", body: Data("No thumbnail".utf8), keepAlive: req.keepAlive, done: done)
+                        self.sendSimple(conn: conn, status: 404, contentType: "text/plain", body: Data("No thumbnail".utf8), keepAlive: keepAlive, done: done)
                     }
                 }
             }
