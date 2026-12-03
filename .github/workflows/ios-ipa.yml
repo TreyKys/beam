@@ -8,8 +8,8 @@ on:
 
 jobs:
   build-ios:
-    name: macOS Xcode Build &Unsigned Sideload .ipa
-    runs-on: macos-14
+    name: macOS Xcode Build & Unsigned Sideload .ipa
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -36,6 +36,7 @@ jobs:
             -scheme Beam \
             -configuration Release \
             -sdk iphoneos \
+            -destination "generic/platform=iOS" \
             -derivedDataPath build \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \

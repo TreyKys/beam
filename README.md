@@ -34,7 +34,7 @@ Built specifically for creators whose iPhones are choked with 4K videos and who 
 Because you don't have a Mac or a $99/yr Apple Developer account:
 
 1. **Cloud macOS Build (GitHub Actions):**
-   Push this repository to GitHub. [`.github/workflows/ios-ipa.yml`](.github/workflows/ios-ipa.yml) spins up a free GitHub-hosted `macos-14` runner, runs all 17 `BeamCore` release tests, generates `Beam.xcodeproj` via XcodeGen, compiles the native arm64 iOS app, and uploads **`Beam-iOS-Sideload-IPA` (`Beam.ipa`)** under the workflow run's **Artifacts**.
+   Push this repository to GitHub. [`.github/workflows/ios-ipa.yml`](.github/workflows/ios-ipa.yml) spins up a free GitHub-hosted `macos-latest` runner, runs all 17 `BeamCore` release tests, generates `Beam.xcodeproj` via XcodeGen, compiles the native arm64 iOS app, and uploads **`Beam-iOS-Sideload-IPA` (`Beam.ipa`)** under the workflow run's **Artifacts**.
 2. **Install `Beam.ipa` onto any iPhone from Windows (Free Apple ID):**
    - Download and install **[Sideloadly](https://sideloadly.io/)** (or **[AltServer](https://altstore.io/)**) on Windows, plus Apple's official non-Microsoft-Store **iTunes** & **iCloud** installers if prompted.
    - Plug the iPhone into the Windows PC once via USB and tap **Trust This Computer**.

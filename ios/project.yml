@@ -19,6 +19,8 @@ targets:
       - path: Beam
         excludes:
           - "**/*.md"
+          - "WebUI"
+          - "Info.plist"
       - path: Beam/WebUI
         type: folder
         buildPhase: resources
