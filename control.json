@@ -4,12 +4,12 @@
   "publisher": "Product of ND Labs",
   "status": "active",
   "minSupportedVersion": "1.0.0",
-  "latestVersion": "1.1.0",
+  "latestVersion": "1.2.0",
   "forceUpdate": false,
   "downloadURL": "https://neurodevlabs.cloud/beam/",
-  "releaseNotes": "Carbon & Neon Green Stitch UI, zero hardcoded data, live PhotoKit indexing progress, and ND Labs remote control.",
+  "releaseNotes": "Serialized HTTP/1.1 keep-alive streaming, non-blocking PhotoKit thumbnail delivery, Limited Photo Library picker support, Sideloadly Keychain TLS hardening, and cross-browser receiver polish.",
   "bannerMessage": "",
   "deactivationTitle": "Beam Release Paused by ND Labs",
   "deactivationMessage": "Please download the latest verified build from neurodevlabs.cloud/beam.",
-  "updatedAt": "2026-12-03T13:52:00Z"
+  "updatedAt": "2026-12-04T09:50:00Z"
 }

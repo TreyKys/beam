@@ -1,5 +1,6 @@
 import SwiftUI
 import Photos
+import PhotosUI
 import CoreImage.CIFilterBuiltins
 import BeamCore
 
@@ -47,6 +48,9 @@ final class BeamEngine: ObservableObject {
     }
 
     @Published var phase: Phase = .needsPermission
+    @Published var isLimitedAccess: Bool = false
+    @Published var isRescanning: Bool = false
+    @Published var isCheckingControl: Bool = false
     @Published var endpoints: [LocalEndpoint] = []
     @Published var selectedEndpointIndex: Int = 0
     @Published var indexingProgress = PhotoVault.IndexingProgress()
@@ -179,6 +183,7 @@ final class BeamEngine: ObservableObject {
 
     func checkInitialPermission() {
         let st = PhotoVault.authorizationStatus()
+        isLimitedAccess = (st == .limited)
         switch st {
         case .authorized, .limited:
             Task { await startEverything() }
@@ -191,15 +196,55 @@ final class BeamEngine: ObservableObject {
         }
     }
 
+    func handleSceneActive() {
+        refreshNetwork()
+        let st = PhotoVault.authorizationStatus()
+        let wasLimited = isLimitedAccess
+        isLimitedAccess = (st == .limited)
+
+        if st == .authorized || st == .limited {
+            if phase == .permissionDenied || phase == .needsPermission {
+                Task { await startEverything() }
+            } else if phase == .ready && wasLimited != isLimitedAccess && metrics.activeStreams == 0 {
+                Task { await rescanLibrary() }
+            }
+        } else if st == .denied || st == .restricted {
+            if phase != .permissionDenied {
+                server.stop()
+                AwakeGuardian.shared.deactivate()
+                phase = .permissionDenied
+            }
+        }
+    }
+
     func requestPhotoPermission() {
         Task {
             let st = await PhotoVault.requestAuthorization()
+            isLimitedAccess = (st == .limited)
             if st == .authorized || st == .limited {
                 await startEverything()
             } else {
                 phase = .permissionDenied
             }
         }
+    }
+
+    func presentLimitedPhotoPicker() {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }),
+              let rootVC = scene.windows.first(where: \.isKeyWindow)?.rootViewController
+                ?? scene.windows.first?.rootViewController else {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+            return
+        }
+        var topVC = rootVC
+        while let presented = topVC.presentedViewController {
+            topVC = presented
+        }
+        PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: topVC)
     }
 
     func startEverything() async {
@@ -220,6 +265,11 @@ final class BeamEngine: ObservableObject {
     }
 
     func rescanLibrary() async {
+        guard !isRescanning else { return }
+        isRescanning = true
+        defer { isRescanning = false }
+
+        isLimitedAccess = (PhotoVault.authorizationStatus() == .limited)
         summary = await vault.rebuildIndex(
             deviceName: UIDevice.current.name,
             allowNetworkOriginals: allowCloudOriginals
@@ -259,12 +309,19 @@ final class BeamEngine: ObservableObject {
     }
 
     func refreshControlNow() {
-        Task {
-            await remoteControl.refreshFromNDLabs()
+        guard !isCheckingControl else { return }
+        isCheckingControl = true
+        Task { @MainActor in
+            defer { self.isCheckingControl = false }
+            let online = await remoteControl.refreshFromNDLabs()
             let (eval, cfg) = remoteControl.currentSnapshot()
             controlEvaluation = eval
             controlConfig = cfg
-            showToast("Synced status with ND Labs (v\(cfg.latestVersion))")
+            if online {
+                showToast("Synced live with ND Labs (v\(cfg.latestVersion))")
+            } else {
+                showToast("Offline — using cached ND Labs policy (v\(cfg.latestVersion))")
+            }
         }
     }
 
@@ -318,6 +375,9 @@ struct ContentView: View {
                         readyCockpitScreen
                     }
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                engine.handleSceneActive()
             }
             .sheet(isPresented: $showSettings) {
                 settingsSheet
@@ -672,6 +732,10 @@ struct ContentView: View {
                     )
                 }
 
+                if engine.isLimitedAccess {
+                    limitedAccessBannerCard
+                }
+
                 networkPairingCard
                 afterTransferModeCard
 
@@ -688,6 +752,56 @@ struct ContentView: View {
             .padding(.top, 8)
             .padding(.bottom, 28)
         }
+    }
+
+    private var limitedAccessBannerCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "photo.badge.plus")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(BeamPalette.neon)
+                Text("Limited Photo Access Active")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(BeamPalette.onSurface)
+                Spacer()
+            }
+            Text("Beam can currently see only the photos you selected. Pick more items or switch to Full Access in iOS Settings to transfer your entire camera roll.")
+                .font(.system(size: 12))
+                .foregroundStyle(BeamPalette.onSurfaceVariant)
+
+            HStack(spacing: 8) {
+                Button {
+                    engine.presentLimitedPhotoPicker()
+                } label: {
+                    Text("Select More Photos")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(BeamPalette.containerLow)
+                        .foregroundStyle(BeamPalette.onSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+                }
+
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    Text("Grant Full Access")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(BeamPalette.neon)
+                        .foregroundStyle(BeamPalette.onNeon)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            }
+        }
+        .padding(14)
+        .background(BeamPalette.containerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(BeamPalette.neon.opacity(0.45), lineWidth: 1))
     }
 
     private func ndLabsAnnouncementBanner(
@@ -1031,10 +1145,16 @@ struct ContentView: View {
             Button {
                 Task { await engine.rescanLibrary() }
             } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text("Rescan")
+                HStack(spacing: 6) {
+                    if engine.isRescanning {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(BeamPalette.neon)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    Text(engine.isRescanning ? "Scanning…" : "Rescan")
                         .font(.system(size: 11.5, weight: .semibold))
                 }
                 .padding(.horizontal, 11)
@@ -1044,6 +1164,7 @@ struct ContentView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
             }
+            .disabled(engine.isRescanning)
         }
         .padding(16)
         .background(BeamPalette.containerLowest)
@@ -1141,15 +1262,23 @@ struct ContentView: View {
                 Button {
                     engine.refreshControlNow()
                 } label: {
-                    Text("Re-check Status with ND Labs")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(BeamPalette.containerLowest)
-                        .foregroundStyle(BeamPalette.onSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
+                    HStack(spacing: 8) {
+                        if engine.isCheckingControl {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(BeamPalette.neon)
+                        }
+                        Text(engine.isCheckingControl ? "Checking ND Labs…" : "Re-check Status with ND Labs")
+                            .font(.system(size: 13.5, weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(BeamPalette.containerLowest)
+                    .foregroundStyle(BeamPalette.onSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(BeamPalette.outlineVariant, lineWidth: 1))
                 }
+                .disabled(engine.isCheckingControl)
             }
             .padding(18)
             .background(BeamPalette.containerLowest)
@@ -1208,9 +1337,18 @@ struct ContentView: View {
                     LabeledContent("Publisher", value: "Product of ND Labs")
                     LabeledContent("Installed Version", value: "v\(engine.remoteControl.versionString)")
                     LabeledContent("Latest ND Labs Release", value: "v\(engine.controlConfig.latestVersion)")
-                    Button("Check for Updates / Sync Policy") {
+                    Button {
                         engine.refreshControlNow()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(engine.isCheckingControl ? "Checking ND Labs…" : "Check for Updates / Sync Policy")
+                            if engine.isCheckingControl {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
                     }
+                    .disabled(engine.isCheckingControl)
                     if let url = URL(string: "https://neurodevlabs.cloud/beam/") {
                         Link("Open neurodevlabs.cloud/beam", destination: url)
                     }

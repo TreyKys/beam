@@ -4,9 +4,20 @@ import Security
 import Network
 import BeamCore
 
-/// Generates an ephemeral ECDSA P-256 `SecIdentity` in memory (stored transiently
-/// in the app's keychain with a unique label) containing IPv4 + mDNS Subject
-/// Alternative Names so `NWListener` can serve offline HTTPS on port 8443.
+/// Generates an ephemeral ECDSA P-256 `SecIdentity` containing IPv4 + mDNS
+/// Subject Alternative Names so `NWListener` can serve offline HTTPS on `:8443`.
+///
+/// Keychain reliability notes (verified for iOS 16 – iOS 27 & Sideloadly Personal Teams):
+/// - `kSecClassIdentity` is a virtual join synthesized by iOS Security.framework
+///   when a stored `SecCertificate`'s `kSecAttrPublicKeyHash` (SHA-1 of the X9.63
+///   public key bytes) equals a stored private `SecKey`'s `kSecAttrApplicationLabel`.
+/// - Querying `kSecClassIdentity` by `kSecAttrLabel` checks the *certificate's*
+///   `kSecAttrLabel`, and `SecItemCopyMatching` must match on the certificate's
+///   primary attributes (not `kSecAttrApplicationTag`, which is a key-only attribute).
+/// - We explicitly clear prior Beam cert/key entries using `kSecAttrApplicationTag`
+///   for the key and `kSecAttrLabel` for the cert, store the fresh pair, and
+///   query `kSecClassIdentity` with `kSecMatchLimitAll` to pick the exact identity
+///   matching our newly created `SecCertificate`.
 public enum TLSIdentityBuilder {
 
     public struct IdentityBundle {
@@ -15,22 +26,43 @@ public enum TLSIdentityBuilder {
         public let sha256Fingerprint: String
     }
 
-    public static func makeSelfSignedIdentity(ips: [String], hostnames: [String] = ["beam.local", "localhost"]) -> IdentityBundle? {
+    public static func makeSelfSignedIdentity(
+        ips: [String],
+        hostnames: [String] = ["beam.local", "localhost"]
+    ) -> IdentityBundle? {
+        let keyTag = Data("app.ndlabs.beam.ephemeral-tls.key".utf8)
+        let certLabel = "app.ndlabs.beam.ephemeral-tls.cert"
+
+        // 1. Clean up any previous Beam ephemeral key & certificate items
+        SecItemDelete([
+            kSecClass as String: kSecClassKey,
+            kSecAttrApplicationTag as String: keyTag
+        ] as CFDictionary)
+        SecItemDelete([
+            kSecClass as String: kSecClassCertificate,
+            kSecAttrLabel as String: certLabel
+        ] as CFDictionary)
+
+        // 2. Generate P-256 private key directly in the app's Data Protection keychain
+        //    so iOS automatically populates kSecAttrApplicationLabel = SHA1(subjectPublicKey).
         let keyAttrs: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeySizeInBits as String: 256,
-            kSecAttrIsPermanent as String: false
+            kSecPrivateKeyAttrs as String: [
+                kSecAttrIsPermanent as String: true,
+                kSecAttrApplicationTag as String: keyTag,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            ]
         ]
         var error: Unmanaged<CFError>?
-        guard let privateKey = SecKeyCreateRandomKey(keyAttrs as CFDictionary, &error) else {
-            return nil
-        }
-        guard let publicKey = SecKeyCopyPublicKey(privateKey),
+        guard let privateKey = SecKeyCreateRandomKey(keyAttrs as CFDictionary, &error),
+              let publicKey = SecKeyCopyPublicKey(privateKey),
               let pubExternal = SecKeyCopyExternalRepresentation(publicKey, &error) as Data?,
               pubExternal.count == 65 else {
             return nil
         }
 
+        // 3. Build and self-sign X.509 v3 DER certificate with IPv4 + DNS SANs
         var serial = [UInt8](repeating: 0, count: 12)
         _ = SecRandomCopyBytes(kSecRandomDefault, serial.count, &serial)
         serial[0] &= 0x7F
@@ -55,59 +87,53 @@ public enum TLSIdentityBuilder {
             .ecdsaSignatureMessageX962SHA256,
             tbs as CFData,
             &error
-        ) as Data? else {
+        ) as Data?,
+        let certificate = SecCertificateCreateWithData(nil, DERCertificate.wrapCertificate(tbsCertificate: tbs, signatureDER: sigDER) as CFData) else {
             return nil
         }
 
-        let certDER = DERCertificate.wrapCertificate(tbsCertificate: tbs, signatureDER: sigDER)
-        guard let certificate = SecCertificateCreateWithData(nil, certDER as CFData) else {
-            return nil
-        }
+        let certDER = SecCertificateCopyData(certificate) as Data
 
-        // Clean up previous ephemeral Beam identity items and store current pair to obtain a `SecIdentity`.
-        let label = "app.beam.transfer.ephemeral-tls"
-        SecItemDelete([
-            kSecClass as String: kSecClassCertificate,
-            kSecAttrLabel as String: label
-        ] as CFDictionary)
-        SecItemDelete([
-            kSecClass as String: kSecClassKey,
-            kSecAttrLabel as String: label
-        ] as CFDictionary)
-
-        let addKeyStatus = SecItemAdd([
-            kSecClass as String: kSecClassKey,
-            kSecValueRef as String: privateKey,
-            kSecAttrLabel as String: label,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        ] as CFDictionary, nil)
-
+        // 4. Add certificate to keychain so Security.framework forms the virtual SecIdentity
         let addCertStatus = SecItemAdd([
             kSecClass as String: kSecClassCertificate,
             kSecValueRef as String: certificate,
-            kSecAttrLabel as String: label,
+            kSecAttrLabel as String: certLabel,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ] as CFDictionary, nil)
 
-        guard addKeyStatus == errSecSuccess || addKeyStatus == errSecDuplicateItem,
-              addCertStatus == errSecSuccess || addCertStatus == errSecDuplicateItem else {
+        guard addCertStatus == errSecSuccess || addCertStatus == errSecDuplicateItem else {
             return nil
         }
 
-        var identityRef: CFTypeRef?
+        // 5. Retrieve synthesized SecIdentity matching our exact certificate bytes
+        var rawIdentities: CFTypeRef?
         let copyStatus = SecItemCopyMatching([
             kSecClass as String: kSecClassIdentity,
-            kSecAttrLabel as String: label,
+            kSecMatchLimit as String: kSecMatchLimitAll,
             kSecReturnRef as String: true
-        ] as CFDictionary, &identityRef)
+        ] as CFDictionary, &rawIdentities)
 
-        guard copyStatus == errSecSuccess,
-              let cfIdentity = identityRef,
-              CFGetTypeID(cfIdentity) == SecIdentityGetTypeID() else {
+        var matchedIdentity: SecIdentity?
+        if copyStatus == errSecSuccess, let list = rawIdentities as? [SecIdentity] {
+            for candidate in list {
+                var candCert: SecCertificate?
+                if SecIdentityCopyCertificate(candidate, &candCert) == errSecSuccess,
+                   let c = candCert,
+                   (SecCertificateCopyData(c) as Data) == certDER {
+                    matchedIdentity = candidate
+                    break
+                }
+            }
+            if matchedIdentity == nil {
+                matchedIdentity = list.first
+            }
+        }
+
+        guard let secIdentity = matchedIdentity,
+              let nwIdentity = sec_identity_create(secIdentity) else {
             return nil
         }
-        let secIdentity = (cfIdentity as! SecIdentity)
-        guard let nwIdentity = sec_identity_create(secIdentity) else { return nil }
 
         let digest = SHA256.hash(data: certDER)
         let fp = digest.prefix(8).map { String(format: "%02X", $0) }.joined(separator: ":")

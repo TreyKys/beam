@@ -271,6 +271,8 @@ public final class PhotoVault: NSObject, PHPhotoLibraryChangeObserver, @unchecke
     }
 
     /// Generates a fast JPEG thumbnail for the browser grid (100% offline).
+    /// Uses `.highQualityFormat` with `.fast` resize so PhotoKit guarantees invoking
+    /// the result handler exactly once (even if an asset is iCloud-offloaded and local-nil).
     public func thumbnailJPEG(itemIndex: Int, dimension: CGFloat = 280) async -> Data? {
         let assetOpt: PHAsset? = {
             lock.lock()
@@ -281,22 +283,26 @@ public final class PhotoVault: NSObject, PHPhotoLibraryChangeObserver, @unchecke
 
         return await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
             let opts = PHImageRequestOptions()
-            opts.deliveryMode = .opportunistic
+            opts.deliveryMode = .highQualityFormat
             opts.isSynchronous = false
             opts.isNetworkAccessAllowed = false
             opts.resizeMode = .fast
 
+            let onceLock = NSLock()
             var resumed = false
             thumbManager.requestImage(
                 for: asset,
                 targetSize: CGSize(width: dimension, height: dimension),
                 contentMode: .aspectFill,
                 options: opts
-            ) { image, info in
-                let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
-                if degraded { return }
-                guard !resumed else { return }
+            ) { image, _ in
+                onceLock.lock()
+                if resumed {
+                    onceLock.unlock()
+                    return
+                }
                 resumed = true
+                onceLock.unlock()
                 continuation.resume(returning: image?.jpegData(compressionQuality: 0.72))
             }
         }

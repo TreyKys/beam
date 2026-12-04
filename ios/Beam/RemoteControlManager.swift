@@ -41,12 +41,14 @@ public final class RemoteControlManager: @unchecked Sendable {
     }
 
     /// Non-blocking remote check against ND Labs control plane (silent no-op when offline).
-    public func refreshFromNDLabs() async {
+    @discardableResult
+    public func refreshFromNDLabs() async -> Bool {
         let sessionCfg = URLSessionConfiguration.ephemeral
         sessionCfg.timeoutIntervalForRequest = 4.5
         sessionCfg.timeoutIntervalForResource = 6.0
         sessionCfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(configuration: sessionCfg)
+        defer { session.finishTasksAndInvalidate() }
 
         for base in [Self.primaryURL, Self.fallbackURL] {
             var comps = URLComponents(url: base, resolvingAgainstBaseURL: false)
@@ -56,12 +58,13 @@ public final class RemoteControlManager: @unchecked Sendable {
                 let (data, resp) = try await session.data(from: url)
                 guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { continue }
                 if applyIncomingJSON(data) {
-                    return
+                    return true
                 }
             } catch {
                 continue
             }
         }
+        return false
     }
 
     /// Accepts a validated `AppControlConfig` JSON (either fetched directly or relayed from the PC browser).

@@ -208,34 +208,49 @@ public final class BeamHTTPServer: @unchecked Sendable {
     private func accept(_ conn: NWConnection) {
         conn.start(queue: queue)
         var parser = HTTPRequestParser()
+        var peerClosed = false
 
-        func receiveLoop() {
+        func drainNextRequest() {
+            do {
+                if let req = try parser.next() {
+                    self.handle(req, on: conn) { keepOpen in
+                        self.queue.async {
+                            if keepOpen && !peerClosed {
+                                drainNextRequest()
+                            } else {
+                                conn.cancel()
+                            }
+                        }
+                    }
+                    return
+                }
+            } catch {
+                conn.cancel()
+                return
+            }
+
+            if peerClosed {
+                conn.cancel()
+                return
+            }
+
             conn.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
                 guard let self = self else { conn.cancel(); return }
                 if let data = data, !data.isEmpty {
                     parser.feed(data)
-                    do {
-                        while let req = try parser.next() {
-                            self.handle(req, on: conn) { keepOpen in
-                                if keepOpen && !isComplete && error == nil {
-                                    // Continue processing any pipelined data or next socket read
-                                } else {
-                                    conn.cancel()
-                                }
-                            }
-                        }
-                    } catch {
-                        conn.cancel()
-                        return
-                    }
                 }
                 if isComplete || error != nil {
+                    peerClosed = true
+                }
+                if error != nil && (data == nil || data!.isEmpty) {
+                    conn.cancel()
                     return
                 }
-                receiveLoop()
+                drainNextRequest()
             }
         }
-        receiveLoop()
+
+        drainNextRequest()
     }
 
     // MARK: - Routing & CORS / Chrome LNA headers
@@ -257,6 +272,10 @@ public final class BeamHTTPServer: @unchecked Sendable {
         return supplied == pairingPIN
     }
 
+    private static let faviconSVG = Data(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 36 36\"><rect width=\"36\" height=\"36\" rx=\"8\" fill=\"#39FF14\"/><polygon points=\"19.5 5 7.5 20 18 20 16.5 31 28.5 16 18 16 19.5 5\" fill=\"#09090B\"/></svg>".utf8
+    )
+
     private func handle(_ req: HTTPRequest, on conn: NWConnection, done: @escaping (Bool) -> Void) {
         recordClient(req.headers["user-agent"])
 
@@ -269,6 +288,9 @@ public final class BeamHTTPServer: @unchecked Sendable {
         case "/", "/index.html":
             let html = Self.loadWebAsset(named: "index", ext: "html")
             sendSimple(conn: conn, status: 200, contentType: "text/html; charset=utf-8", body: html, keepAlive: req.keepAlive, done: done)
+
+        case "/favicon.ico", "/favicon.svg":
+            sendSimple(conn: conn, status: 200, contentType: "image/svg+xml", body: Self.faviconSVG, keepAlive: req.keepAlive, done: done)
 
         case "/api/ping":
             let sum = vault.currentSummary()

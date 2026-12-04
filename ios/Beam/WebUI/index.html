@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Beam Receiver — Product of ND Labs</title>
   <meta name="description" content="Beam Receiver — 100% offline iPhone-to-Windows original photo and video transfer engine. Product of ND Labs." />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <style>
     /* ============================================================
        Beam — Carbon & Neon Green (Stitch Design System, 100% Offline)
@@ -52,6 +53,24 @@
     }
 
     .tabular { font-variant-numeric: tabular-nums; }
+
+    @keyframes beamSpin {
+      to { transform: rotate(360deg); }
+    }
+    .spinner {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      border-top-color: var(--primary);
+      animation: beamSpin 0.72s linear infinite;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .btn-primary .spinner {
+      border-color: rgba(9, 9, 11, 0.25);
+      border-top-color: var(--on-primary);
+    }
 
     /* Top Status Bar */
     header.topbar {
@@ -127,6 +146,10 @@
     .pill-badge.live {
       background: var(--success-container);
       color: var(--primary);
+    }
+    .pill-badge.error {
+      background: var(--error-container);
+      color: var(--error);
     }
     .pill-badge .dot {
       width: 7px;
@@ -572,7 +595,8 @@
 
         <div class="status-pills">
           <span id="connBadge" class="pill-badge">
-            <span class="dot"></span>
+            <span id="connSpinner" class="spinner" aria-hidden="true"></span>
+            <span id="connDot" class="dot" style="display:none" aria-hidden="true"></span>
             <span id="connText">Connecting to iPhone…</span>
           </span>
           <span class="pill-badge">100% Local Radio · 0 KB Internet</span>
@@ -603,7 +627,10 @@
           <label for="pinInput">4-Digit PIN</label>
           <input id="pinInput" type="text" maxlength="8" placeholder="PIN on iPhone" class="tabular" />
         </div>
-        <button id="connectBtn" type="button" class="btn btn-primary">Connect</button>
+        <button id="connectBtn" type="button" class="btn btn-primary">
+          <span id="connectBtnSpinner" class="spinner" style="display:none" aria-hidden="true"></span>
+          <span id="connectBtnLabel">Connect</span>
+        </button>
       </section>
 
       <!-- Primary Transfer Action Panel -->
@@ -611,13 +638,18 @@
         <div class="hero-row">
           <div>
             <div id="deviceEyebrow" class="kicker">Awaiting Local iPhone Handshake</div>
-            <h1 id="transferHeadline" class="library-headline tabular">Waiting for iPhone photo &amp; video index…</h1>
+            <h1 id="transferHeadline" class="library-headline tabular">Connecting to iPhone over local radio…</h1>
             <p class="subcopy">
               Streams unmodified originals into <code>YYYY/MM Month/</code> folders via 4 parallel HTTP connections and atomic <code>.crswap</code> disk writes.
             </p>
           </div>
 
           <div class="cta-group">
+            <button id="btnRetryConn" type="button" class="btn btn-primary" style="display:none">
+              <span id="retrySpinner" class="spinner" style="display:none" aria-hidden="true"></span>
+              <span>Retry Connection</span>
+            </button>
+
             <button id="btnPickFolder" type="button" class="btn btn-primary" disabled>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
               <span id="btnPickLabel">Pick PC Folder &amp; Start Beam</span>
@@ -762,6 +794,17 @@
         return `${h}h ${rm}m`;
       }
 
+      const PLACEHOLDER_THUMB =
+        'data:image/svg+xml;utf8,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">' +
+          '<rect width="320" height="240" fill="#18181C"/>' +
+          '<rect x="136" y="84" width="48" height="48" rx="10" fill="#202026" stroke="#2E2E36"/>' +
+          '<polygon points="163 94 150 110 160 110 158 122 171 106 161 106" fill="#39FF14"/>' +
+          '<text x="160" y="156" fill="#A1A1AA" font-family="monospace" font-size="11" text-anchor="middle">ORIGINAL READY</text>' +
+          '</svg>'
+        );
+
       function apiUrl(path, extraParams = {}) {
         const u = new URL(path, apiBase || location.origin);
         if (pin) u.searchParams.set('pin', pin);
@@ -771,18 +814,38 @@
         return u.toString();
       }
 
-      async function beamFetch(url, opts = {}) {
-        return fetch(url, Object.assign({ targetAddressSpace: 'local' }, opts));
+      async function beamFetch(url, opts = {}, timeoutMs = 0) {
+        if (!timeoutMs || opts.signal) {
+          return fetch(url, opts);
+        }
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          return await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      function setConnectingUI(active) {
+        el('connSpinner').style.display = active ? 'inline-block' : 'none';
+        el('connDot').style.display = active ? 'none' : 'inline-block';
+        el('connectBtnSpinner').style.display = active ? 'inline-block' : 'none';
+        el('connectBtn').disabled = active;
+        el('connectBtnLabel').textContent = active ? 'Connecting…' : 'Connect';
+        el('retrySpinner').style.display = active ? 'inline-block' : 'none';
+        el('btnRetryConn').disabled = active;
+        if (active) {
+          el('connBadge').className = 'pill-badge';
+          el('connText').textContent = 'Connecting to iPhone…';
+        }
       }
 
       // Opportunistically fetch ND Labs control.json if PC has internet and relay to iPhone
       async function syncNDLabsControlIfOnline() {
         for (const base of CONTROL_URLS) {
           try {
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 3500);
-            const r = await fetch(`${base}?t=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal });
-            clearTimeout(timer);
+            const r = await beamFetch(`${base}?t=${Date.now()}`, { cache: 'no-store' }, 2500);
             if (!r.ok) continue;
             const raw = await r.text();
             const parsed = JSON.parse(raw);
@@ -791,7 +854,7 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: raw
-              });
+              }, 2500);
               return;
             }
           } catch (_) {
@@ -851,6 +914,7 @@
         const btnPick = el('btnPickFolder');
         const btnZip = el('btnStreamZip');
         const httpsBtn = el('httpsStatusBtn');
+        const hasSelection = selectedItems().length > 0;
 
         if (state.blocked) {
           btnPick.disabled = true;
@@ -858,12 +922,13 @@
           return;
         }
 
-        btnZip.disabled = !state.manifest;
+        btnZip.disabled = !state.manifest || !hasSelection || state.running;
 
         if (hasFS) {
-          btnPick.disabled = !state.manifest;
+          btnPick.disabled = !state.manifest || !hasSelection || state.running;
           el('btnPickLabel').textContent = 'Pick PC Folder & Start Beam';
-          httpsBtn.textContent = `🔒 SAN-HTTPS Direct Folder Mode Active (:${location.port || (state.ping && state.ping.httpsPort) || ''})`;
+          btnPick.onclick = startDirectFolderTransfer;
+          httpsBtn.textContent = `SAN-HTTPS Direct Folder Mode Active (:${location.port || (state.ping && state.ping.httpsPort) || ''})`;
           httpsBtn.onclick = null;
           callout.classList.remove('visible');
           return;
@@ -871,7 +936,7 @@
 
         if (state.ping && state.ping.tls && location.protocol === 'http:') {
           const secureUrl = `https://${location.hostname}:${state.ping.httpsPort}${location.search}`;
-          btnPick.disabled = false;
+          btnPick.disabled = !state.manifest || state.running;
           el('btnPickLabel').textContent = 'Unlock Direct Folder Mode (Offline HTTPS)';
           btnPick.onclick = () => { location.href = secureUrl; };
           httpsBtn.textContent = `Switch to Offline SAN-HTTPS (:${state.ping.httpsPort}) →`;
@@ -886,6 +951,7 @@
           btnPick.disabled = true;
           el('btnPickLabel').textContent = 'Direct Folder Requires Edge or Chrome';
           httpsBtn.textContent = 'ZIP64 Stream Mode';
+          httpsBtn.onclick = null;
           callout.innerHTML =
             `<strong>Browser note:</strong> Direct folder writing uses Chromium's File System Access API (Microsoft Edge or Google Chrome). ` +
             `In this browser, click <strong>Download as Streaming .ZIP</strong> to stream all originals with 0 MB temporary phone storage.`;
@@ -902,6 +968,14 @@
         });
       }
 
+      function syncSelectAllButtonLabel() {
+        if (!state.manifest) return;
+        const allFolders = new Set(state.manifest.items.map((x) => x.f));
+        const allChecked = allFolders.size > 0 && state.selectedFolders.size === allFolders.size;
+        el('toggleAllFoldersBtn').textContent = allChecked ? 'Deselect All Months' : 'Select All Months';
+        el('toggleAllFoldersBtn').disabled = allFolders.size === 0 || state.running;
+      }
+
       function updateSelectionReadout() {
         const items = selectedItems();
         const months = new Set(items.map((x) => x.f)).size;
@@ -915,7 +989,14 @@
         el('selectionSummary').textContent = `Selected: ${months.toLocaleString()} month(s) · ${files.toLocaleString()} files · ${fmtBytes(bytes)}`;
         if (!state.running) {
           el('progSummary').textContent = `0 / ${files.toLocaleString()} files · 0.0%`;
+          if (state.manifest) {
+            el('logLine').textContent = files > 0
+              ? `Ready — ${files.toLocaleString()} original file(s) (${fmtBytes(bytes)}) queued. Pick a PC folder or stream as .ZIP.`
+              : 'Select at least 1 month with matching originals below to enable transfer.';
+          }
         }
+        syncSelectAllButtonLabel();
+        configureDirectFolderAvailability();
       }
 
       function renderFoldersAndThumbs() {
@@ -932,6 +1013,14 @@
         const list = el('folderList');
         list.innerHTML = '';
         const sortedFolders = Array.from(groups.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+        if (!sortedFolders.length) {
+          const empty = document.createElement('div');
+          empty.style.cssText = 'grid-column:1/-1;padding:16px;border:1px solid var(--outline-variant);border-radius:var(--radius-md);background:var(--surface-lowest);color:var(--on-surface-variant);font-size:13px';
+          empty.textContent = state.manifest.items.length === 0
+            ? 'No photos or videos are currently indexed on your iPhone (check Full Photo Access on Beam).'
+            : 'No items match this media filter.';
+          list.appendChild(empty);
+        }
         for (const [folder, info] of sortedFolders) {
           const checked = state.selectedFolders.has(folder);
           const card = document.createElement('div');
@@ -972,6 +1061,10 @@
           const img = document.createElement('img');
           img.loading = 'lazy';
           img.alt = primaryFile.n;
+          img.onerror = () => {
+            img.onerror = null;
+            img.src = PLACEHOLDER_THUMB;
+          };
           img.src = apiUrl('/api/thumb', { i: it.i });
           card.appendChild(img);
 
@@ -991,37 +1084,52 @@
       }
 
       async function connectAndLoad() {
+        setConnectingUI(true);
         try {
-          await syncNDLabsControlIfOnline();
+          // Run opportunistic ND Labs sync in background without blocking local iPhone handshake
+          syncNDLabsControlIfOnline();
 
-          const pingRes = await beamFetch(apiUrl('/api/ping'));
+          const pingRes = await beamFetch(apiUrl('/api/ping'), {}, 5000);
           if (!pingRes.ok) throw new Error('Unreachable');
           state.ping = await pingRes.json();
 
           el('versionFooter').textContent = state.ping.appVersion ? `iOS Engine v${state.ping.appVersion}` : '';
           renderControlBanner(state.ping);
           if (state.ping.blocked) {
-            el('connBadge').className = 'pill-badge';
+            setConnectingUI(false);
+            el('btnRetryConn').style.display = 'none';
+            el('connBadge').className = 'pill-badge error';
             el('connText').textContent = 'Locked by ND Labs';
+            el('deviceEyebrow').textContent = 'Remote Policy Enforcement';
             el('transferHeadline').textContent = state.ping.blockReason || 'App Deactivated by ND Labs';
+            el('logLine').textContent = 'Transfer engine paused by ND Labs policy.';
             return;
           }
 
-          const manRes = await beamFetch(apiUrl('/api/manifest'));
+          const manRes = await beamFetch(apiUrl('/api/manifest'), {}, 12000);
           if (manRes.status === 403) {
+            setConnectingUI(false);
+            el('btnRetryConn').style.display = 'inline-flex';
             el('connectPanel').classList.add('visible');
-            el('hostInput').value = apiBase;
+            el('hostInput').value = apiBase || location.origin;
+            el('connBadge').className = 'pill-badge error';
             el('connText').textContent = 'PIN Required';
+            el('deviceEyebrow').textContent = '4-Digit Pairing PIN Needed';
+            el('transferHeadline').textContent = 'Enter the 4-digit PIN shown on your iPhone';
+            el('logLine').textContent = 'Check the top-right badge of the Beam app on your iPhone, enter the PIN above, and click Connect.';
+            el('pinInput').focus();
             return;
           }
           if (!manRes.ok) throw new Error('Manifest unavailable');
 
           if (pin) sessionStorage.setItem('beam_pin', pin);
           el('connectPanel').classList.remove('visible');
+          el('btnRetryConn').style.display = 'none';
 
           state.manifest = await manRes.json();
           state.selectedFolders = new Set(state.manifest.items.map((x) => x.f));
 
+          setConnectingUI(false);
           el('connBadge').className = 'pill-badge live';
           el('connText').textContent = `Connected · ${state.manifest.device}`;
           el('deviceEyebrow').textContent = `Ready to Write Directly to Windows Disk · Session ${state.manifest.sid}`;
@@ -1036,17 +1144,18 @@
 
           syncCleanupCheckboxUI(Boolean(state.ping.cleanupEnabled));
 
-          if (typeof window.showDirectoryPicker === 'function') {
-            el('btnPickFolder').onclick = startDirectFolderTransfer;
-          }
-          configureDirectFolderAvailability();
           renderFoldersAndThumbs();
           updateSelectionReadout();
         } catch (_) {
+          setConnectingUI(false);
+          el('btnRetryConn').style.display = 'inline-flex';
           el('connectPanel').classList.add('visible');
           if (!el('hostInput').value) el('hostInput').value = apiBase || location.origin;
-          el('connBadge').className = 'pill-badge';
-          el('connText').textContent = 'Waiting for iPhone';
+          el('connBadge').className = 'pill-badge error';
+          el('connText').textContent = 'iPhone Unreachable';
+          el('deviceEyebrow').textContent = 'Waiting for Local Radio Link';
+          el('transferHeadline').textContent = 'Keep Beam open on your iPhone & check Wi‑Fi / Hotspot';
+          el('logLine').textContent = 'Make sure your PC is connected to your iPhone Personal Hotspot (or same Wi‑Fi) and Beam is open on screen, then click Retry Connection.';
         }
       }
 
@@ -1066,7 +1175,9 @@
         state.abortCtrl = new AbortController();
         el('btnPickFolder').disabled = true;
         el('btnStreamZip').disabled = true;
+        el('toggleAllFoldersBtn').disabled = true;
         el('btnStop').style.display = 'inline-flex';
+        el('logLine').textContent = 'Preparing YYYY/MM Month folders & scanning existing files for instant resume…';
 
         const dirCache = new Map();
         async function ensureFolder(relFolder) {
@@ -1136,7 +1247,7 @@
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ sid: state.manifest.sid, items: batch })
-            });
+            }, 5000);
           } catch (_) {}
         }
 
@@ -1234,12 +1345,12 @@
 
         const aborted = state.abortCtrl.signal.aborted;
         state.running = false;
-        el('btnPickFolder').disabled = false;
-        el('btnStreamZip').disabled = false;
         el('btnStop').style.display = 'none';
+        syncSelectAllButtonLabel();
+        configureDirectFolderAvailability();
 
         if (aborted) {
-          el('logLine').textContent = `Paused at ${doneFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files — re-pick the same folder anytime to resume.`;
+          el('logLine').textContent = `Paused at ${doneFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files — click Pick PC Folder & select the same folder anytime to resume.`;
         } else if (failedFiles === 0) {
           el('progSummary').textContent = `${totalFiles.toLocaleString()} / ${totalFiles.toLocaleString()} files · 100.0%`;
           el('progFill').style.width = '100%';
@@ -1260,7 +1371,7 @@
         const url = allSelected
           ? apiUrl('/api/zip')
           : apiUrl('/api/zip', { items: items.map((x) => x.i).join(',') });
-        el('logLine').textContent = 'Starting store-only ZIP64 stream — check your browser Downloads bar…';
+        el('logLine').textContent = `Streaming store-only ZIP64 archive (${items.length.toLocaleString()} items) — check your browser Downloads bar…`;
         location.href = url;
       }
 
@@ -1276,7 +1387,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ enabled })
-          });
+          }, 4000);
         } catch (_) {}
       });
 
@@ -1285,12 +1396,23 @@
         if (state.abortCtrl) state.abortCtrl.abort();
       });
 
-      el('connectBtn').addEventListener('click', () => {
+      function submitManualConnect() {
         const rawHost = el('hostInput').value.trim().replace(/\/+$/, '');
         if (rawHost) apiBase = rawHost.startsWith('http') ? rawHost : `http://${rawHost}`;
         pin = el('pinInput').value.trim();
         connectAndLoad();
-      });
+      }
+
+      el('connectBtn').addEventListener('click', submitManualConnect);
+      el('btnRetryConn').addEventListener('click', submitManualConnect);
+      for (const inp of [el('hostInput'), el('pinInput')]) {
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            submitManualConnect();
+          }
+        });
+      }
 
       for (const id of ['filterAll', 'filterVideos', 'filterPhotos']) {
         el(id).addEventListener('click', () => {
@@ -1308,10 +1430,8 @@
         const allFolders = new Set(state.manifest.items.map((x) => x.f));
         if (state.selectedFolders.size === allFolders.size) {
           state.selectedFolders.clear();
-          el('toggleAllFoldersBtn').textContent = 'Select All Months';
         } else {
           state.selectedFolders = allFolders;
-          el('toggleAllFoldersBtn').textContent = 'Deselect All Months';
         }
         renderFoldersAndThumbs();
         updateSelectionReadout();
