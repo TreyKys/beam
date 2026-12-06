@@ -68,7 +68,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG_NAME="v1.1.0"
+          VERSION=$(python3 -c "import json; print(json.load(open('control.json'))['latestVersion'])")
+          TAG_NAME="v${VERSION}"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
           fi
@@ -76,6 +77,7 @@ jobs:
             gh release upload "$TAG_NAME" ios/Beam.ipa --clobber
           else
             gh release create "$TAG_NAME" ios/Beam.ipa \
+              --latest \
               --title "Beam $TAG_NAME — Product of ND Labs" \
               --notes "100% offline iPhone-to-Windows bulk photo & video transfer engine. Product of ND Labs (https://neurodevlabs.cloud/beam/). Sideload Beam.ipa on Windows with Sideloadly using any free Apple ID."
           fi
