@@ -343,7 +343,7 @@ final class DERCertificateTests: XCTestCase {
             idx = next
         }
 
-        let now = Date(timeIntervalSince1970: 1_765_000_000)
+        let now = Date()
         let tbs = DERCertificate.buildTBSCertificate(
             commonName: "Beam Local (192.168.1.23)",
             sanIPv4s: ["192.168.1.23", "172.20.10.1"],
